@@ -7,7 +7,7 @@ import './style.css';
 import { MeadowWorld, POND, BOUNDS_RADIUS } from './scene.js';
 import {
   SPECIES, SPECIES_BY_ID, SPECIES_BY_RARITY, SPECIES_BY_KIND, TOTAL_SPECIES, KIND_LABEL,
-  RARITIES, RARITY_ORDER, STAT_LABELS,
+  RARITIES, RARITY_ORDER, STAT_LABELS, STARTER_SPECIES, STARTER_LEVEL,
   createWild, rollRarity, getStats, getSpecies, getRarity, catchChance, uid, pick, randInt,
 } from './data.js';
 import {
@@ -17,7 +17,7 @@ import {
   addFoundChrysalis, releaseButterfly, giftFromFriend,
   feedButterfly, feedCaterpillar, regenLeaves, processEmergence, getNurseryItem, nurseryCounts,
   toggleDock, toggleCompanion, spendBattleEnergy, discoveredCount, seenCount, resetGame, setSound,
-  setGraphicsMode, xpInfo,
+  setGraphicsMode, xpInfo, canChooseStarter, grantStarterButterfly,
 } from './state.js';
 import {
   renderPortrait, renderCaterpillarPortrait, renderChrysalisPortrait, PortraitLoop, raritySparkleCss,
@@ -63,6 +63,7 @@ let emergenceQueue = [];
 let helpResetArmed = false;
 let lastMapDraw = 0;
 let tickerHandle = null;
+let selectedStarterId = STARTER_SPECIES[0]?.id || null;
 const els = {};
 
 // ===========================================================================
@@ -77,6 +78,7 @@ function init() {
     popover: $('#bf-popover'), prompt: $('#approach-prompt'), modalRoot: $('#modal-root'),
     battleRoot: $('#battle-root'), toastStack: $('#toast-stack'), mapCanvas: $('#minimap-canvas'),
     startScreen: $('#start-screen'), soundOn: $('#sound-on-icon'), soundOff: $('#sound-off-icon'),
+    starterPicker: $('#starter-picker'),
   });
 
   world = new MeadowWorld($('#scene-container'), {
@@ -101,6 +103,7 @@ function init() {
   spawnInitialCaterpillars();
   spawnInitialPupae();
   bindStaticEvents();
+  renderStarterPicker();
   updateHUD();
   renderDock();
   updateSoundUI();
@@ -1707,7 +1710,8 @@ function renderHelp() {
     emergenceQueue = [];
     if (getCompanion()) world.setCompanion(null);
     closeModal(true);
-    showToast('A fresh meadow! Your collection, dock, nursery and nectar have been reset.', 'good', '🌱');
+    showToast('A fresh meadow! Pick a new starter butterfly.', 'good', '🌱');
+    setTimeout(() => window.location.reload(), 700);
   });
 }
 
@@ -1928,10 +1932,60 @@ function bindStaticEvents() {
   });
 }
 
+function renderStarterPicker() {
+  const wrap = els.starterPicker;
+  if (!wrap) return;
+  const show = canChooseStarter();
+  wrap.hidden = !show;
+  if (!show) { wrap.innerHTML = ''; return; }
+  if (!STARTER_SPECIES.some((sp) => sp.id === selectedStarterId)) selectedStarterId = STARTER_SPECIES[0]?.id || null;
+  wrap.innerHTML = `
+    <div class="starter-head">
+      <div class="starter-eyebrow">Choose your starter</div>
+      <p>Pick one rare butterfly to join your dock at <b>Lv. ${STARTER_LEVEL}</b> — ready to feed, set out and duel right away.</p>
+    </div>
+    <div class="starter-grid" role="radiogroup" aria-label="Choose a starter butterfly">
+      ${STARTER_SPECIES.map((sp) => {
+        const active = sp.id === selectedStarterId;
+        const stats = getStats({ speciesId: sp.id, level: STARTER_LEVEL, variance: 1.03 });
+        return `<button class="starter-card rarity-${sp.rarity}${active ? ' selected' : ''}" type="button" role="radio" aria-checked="${active}" data-starter="${sp.id}">
+          <span class="starter-check" aria-hidden="true">${active ? '✓' : ''}</span>
+          <canvas class="starter-portrait" width="128" height="84" data-starter-portrait="${sp.id}"></canvas>
+          <span class="starter-name">${sp.name}</span>
+          <span class="starter-meta">${sp.art.icon} Rare · Lv. ${STARTER_LEVEL}</span>
+          <span class="starter-stats">${sp.signature.name} · ${stats.hp} HP</span>
+        </button>`;
+      }).join('')}
+    </div>`;
+  $$('[data-starter-portrait]', wrap).forEach((c, i) => {
+    const sp = SPECIES_BY_ID[c.dataset.starterPortrait];
+    if (!sp) return;
+    renderPortrait(c, { speciesId: sp.id, seed: 1000 + i }, {
+      fill: 0.92, offsetY: -2, sparkles: RARITIES[sp.rarity].sparkle * 4, time: 1.0 + i * 0.4,
+    });
+  });
+  $$('.starter-card', wrap).forEach((btn) => {
+    btn.addEventListener('click', () => {
+      selectedStarterId = btn.dataset.starter;
+      sfx.unlock();
+      sfx.click();
+      renderStarterPicker();
+    });
+  });
+}
+
 function enterMeadow() {
   if (started) return;
   sfx.unlock();
   sfx.click();
+  let newStarter = null;
+  if (canChooseStarter()) {
+    const chosen = STARTER_SPECIES.find((sp) => sp.id === selectedStarterId) || STARTER_SPECIES[0];
+    if (chosen) {
+      const res = grantStarterButterfly(chosen.id);
+      if (res.ok) newStarter = res.butterfly;
+    }
+  }
   started = true;
   els.startScreen.classList.add('leaving');
   setTimeout(() => { els.startScreen.style.display = 'none'; }, 850);
@@ -1943,7 +1997,10 @@ function enterMeadow() {
   renderDock();
   updateDockOffset();
   setTimeout(() => {
-    if (state.collection.length > 0 || state.nursery.length > 0) showToast('Welcome back! Your critters are glad to see you.', 'good', '🌸');
+    if (newStarter) {
+      const sp = SPECIES_BY_ID[newStarter.speciesId];
+      showToast(`${sp.name} fluttered into your dock! Rare · Lv. ${newStarter.level} — tap it to feed or set it out.`, 'gold', sp.art.icon);
+    } else if (state.collection.length > 0 || state.nursery.length > 0) showToast('Welcome back! Your critters are glad to see you.', 'good', '🌸');
     else showToast('Glide to a wild critter and press E to get a closer look — or find a caterpillar!', 'good', '🦋');
   }, 800);
   setTimeout(() => {

@@ -2,7 +2,7 @@
 // Flutterfield — persistent game state
 // ---------------------------------------------------------------------------
 import {
-  SPECIES_BY_ID, RARITIES, getStats, createCaught, xpNeeded, clamp, uid, rand, randInt,
+  SPECIES_BY_ID, RARITIES, STARTER_SPECIES_IDS, STARTER_LEVEL, getStats, createCaught, xpNeeded, clamp, uid, rand, randInt,
 } from './data.js';
 
 const SAVE_KEY = 'flutterfield-save-v1';
@@ -42,6 +42,8 @@ function defaults() {
     leaves: LEAVES_START,
     lastLeafAt: Date.now(),
     graphicsMode: 'auto',
+    starterClaimed: false,
+    starterSpeciesId: null,
     stats: {
       caught: 0, battlesWon: 0, battlesLost: 0, fed: 0, steps: 0,
       raised: 0, caterpillars: 0, nurseryFeeds: 0,
@@ -112,6 +114,8 @@ function sanitize(raw) {
       };
     }
   }
+  base.starterClaimed = Boolean(raw.starterClaimed || base.collection.length > 0 || base.nursery.length > 0);
+  base.starterSpeciesId = STARTER_SPECIES_IDS.includes(raw.starterSpeciesId) ? raw.starterSpeciesId : null;
   return base;
 }
 
@@ -217,6 +221,35 @@ export function addCaught(wild, opts = {}) {
   }
   if (!opts.silent) notify(opts.reason || 'caught');
   return { butterfly: bf, inDock, isNewSpecies };
+}
+
+/** True for a brand-new meadow that has not chosen a starter butterfly yet. */
+export function canChooseStarter() {
+  return !state.starterClaimed && state.collection.length === 0 && state.nursery.length === 0;
+}
+
+/** Grant the chosen rare starter butterfly, ready to feed, set out or duel. */
+export function grantStarterButterfly(speciesId) {
+  if (!STARTER_SPECIES_IDS.includes(speciesId)) return { ok: false, reason: 'invalid' };
+  if (!canChooseStarter()) return { ok: false, reason: 'already' };
+  const bf = createCaught({
+    speciesId,
+    level: STARTER_LEVEL,
+    variance: 1.03,
+    seed: randInt(1, 9999999),
+  });
+  bf.energy = 100;
+  bf.bond = 10;
+  state.collection.push(bf);
+  state.dock.push(bf.id);
+  state.starterClaimed = true;
+  state.starterSpeciesId = speciesId;
+  state.stats.caught += 1;
+  if (!state.dex[speciesId]) state.dex[speciesId] = { caught: 0, seen: 0 };
+  state.dex[speciesId].caught += 1;
+  state.dex[speciesId].seen = Math.max(1, state.dex[speciesId].seen);
+  notify('starter');
+  return { ok: true, butterfly: bf };
 }
 
 /** Pick up a wild caterpillar and store it in the nursery. */

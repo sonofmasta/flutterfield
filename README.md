@@ -43,6 +43,8 @@ npm run models:pack     # tools/blender/models.json -> src/models.generated.js
 
 ## How to play
 
+New keepers choose one of three rare starter butterflies — **Monarch**, **Eastern Tiger Swallowtail** or **Blue Morpho** — to begin with at Lv. 9. Your starter joins the dock with full energy, ready to feed, set out or duel right away.
+
 | Action | Control |
 | --- | --- |
 | Glide around the meadow | `W` `A` `S` `D` or arrow keys |

@@ -681,6 +681,11 @@ export const KIND_LABEL = { butterfly: 'Butterfly', moth: 'Moth', bee: 'Bee', sn
 export const SPECIAL_KINDS = ['bee', 'snail', 'dragonfly'];
 export const TOTAL_SPECIES = SPECIES.length;
 
+// New keepers choose one of three rare butterflies to start with.
+export const STARTER_SPECIES_IDS = ['monarch', 'tiger-swallowtail', 'blue-morpho'];
+export const STARTER_LEVEL = 9;
+export const STARTER_SPECIES = STARTER_SPECIES_IDS.map((id) => SPECIES_BY_ID[id]);
+
 // ---------------------------------------------------------------------------
 // Small utilities
 // ---------------------------------------------------------------------------
