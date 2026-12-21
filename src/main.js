@@ -1922,7 +1922,7 @@ function renderHelp() {
           <p>A pocket guide to gliding, catching, raising caterpillars and friendly duels — ${SPECIES_BY_KIND.butterfly.length} butterflies, ${SPECIES_BY_KIND.moth.length} moths, plus ${SPECIES_BY_KIND.bee.length} special bees, ${SPECIES_BY_KIND.snail.length} snails &amp; ${SPECIES_BY_KIND.dragonfly.length} dragonflies.</p>
         </div>
         <div class="help-grid">
-          <div class="help-card"><span class="help-ico">🧭</span><div><h3>Glide around the meadow</h3><p><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> or arrow keys to glide, <kbd>Shift</kbd> to dash. Drag to look around and scroll to zoom. Click the <b>Meadow Map</b> to fly there. Wild butterflies, moths, caterpillars and hidden pupae keep regenerating around the meadow — and snails, bees &amp; dragonflies are friendly locals you can say hello to. Rare <b>special bees, snails and dragonflies</b> shimmer in the meadow and can be approached and caught too!</p></div></div>
+          <div class="help-card"><span class="help-ico">🧭</span><div><h3>Glide around the meadow</h3><p><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> or arrow keys to glide, <kbd>Shift</kbd> to dash. Drag to look around and scroll to zoom. Click the <b>Meadow Map</b> to fly there. Wild butterflies, moths, caterpillars and hidden pupae keep regenerating around the meadow — and snails, bees &amp; dragonflies are friendly locals you can say hello to: look for their peach, gold and teal markers on the map. Rare <b>special bees, snails and dragonflies</b> shimmer in the meadow as diamond gems and can be approached and caught too!</p></div></div>
           <div class="help-card"><span class="help-ico">🦋</span><div><h3>Approach &amp; catch</h3><p>Get close to a wild butterfly, moth, special bee, snail or dragonfly — when a glowing ring appears, press <kbd>E</kbd>, click it, or use the approach prompt. Catch odds depend on rarity; a failed swing lets it escape for a while. Your collection is capped at <b>${COLLECTION_MAX}</b> adults, so release critters you don't need to make room.<br><br><b>Sweet Bait 🍬</b> — in an encounter, press <b>Scatter Sweet Bait</b> before swinging to sharply raise catch chance (to at least <b>${Math.round(BAIT_MIN_CHANCE * 100)}%</b>, up to 97%) without needing to win a duel. You start with ${BAIT_START}; garden snails share more.</p></div></div>
           <div class="help-card"><span class="help-ico">⚔️</span><div><h3>Send out a critter to duel</h3><p>In an encounter, choose <b>Send Out</b> instead of catching. Pick a fighter from your dock and duel side-by-side. Dueling costs ${BATTLE_ENERGY} energy; winning earns nectar, XP and calms the wild critter, boosting its catch chance by up to +34%.</p></div></div>
           <div class="help-card"><span class="help-ico">🍯</span><div><h3>Feed your dock</h3><p>Tap a critter in your dock, then <b>Feed Nectar</b> (${FEED_COST} nectar): +${FEED_ENERGY} energy, +${FEED_XP} XP and +${FEED_BOND} bond. Tired critters (under ${BATTLE_ENERGY} energy) can't duel until fed. Feeding can trigger a level-up!<br><br><b>Golden Nectar ✨</b> is a special honey from <b>honeybees</b> — feed a drop to any critter for <b>+${goldenNectarXp(state.dimension)} XP</b> and +${GOLDEN_NECTAR_BOND} bond in Dimension ${clampDimension(state.dimension)}. Its XP <b>doubles each dimension</b> (+${GOLDEN_NECTAR_XP} in Dimension 1, +${GOLDEN_NECTAR_XP * 2} in Dimension 2, +${GOLDEN_NECTAR_XP * 4} in Dimension 3, ...). It costs no regular nectar, works even at full energy, and pauses at the dimension's level cap.</p></div></div>
@@ -2096,6 +2096,39 @@ function drawMinimap() {
     }
     ctx.strokeStyle = 'rgba(30,56,36,.8)'; ctx.lineWidth = 0.9;
     ctx.beginPath(); ctx.arc(x + wig, y, 3.5, 0, Math.PI * 2); ctx.stroke();
+  }
+  // friendly meadow locals — honeybee (gold hexagon), snail (peach spiral) and dragonfly (teal wings)
+  for (const fr of snap.friends || []) {
+    const x = C + fr.x * sc, y = C + fr.z * sc;
+    const bob = fr.happy ? Math.sin(t * 8 + fr.x) * 0.8 : 0;
+    if (fr.kind === 'bee') {
+      ctx.save(); ctx.translate(x, y + bob);
+      ctx.fillStyle = 'rgba(255,255,255,.88)';
+      ctx.beginPath(); ctx.ellipse(-3.3, -2.4, 2.5, 1.3, -0.55, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(3.3, -2.4, 2.5, 1.3, 0.55, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ffd34d'; ctx.strokeStyle = 'rgba(86,56,8,.9)'; ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let i = 0; i < 6; i += 1) {
+        const a = (Math.PI / 3) * i + Math.PI / 6;
+        const hx = Math.cos(a) * 3.3, hy = Math.sin(a) * 3.3;
+        if (i === 0) ctx.moveTo(hx, hy); else ctx.lineTo(hx, hy);
+      }
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.restore();
+    } else if (fr.kind === 'snail') {
+      ctx.fillStyle = '#f29b6b'; ctx.strokeStyle = 'rgba(92,45,20,.9)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(x, y, 3.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,247,232,.9)'; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.arc(x, y, 1.6, 0, Math.PI * 1.6); ctx.stroke();
+    } else {
+      ctx.save(); ctx.translate(x, y + bob);
+      ctx.fillStyle = 'rgba(255,255,255,.9)';
+      ctx.beginPath(); ctx.ellipse(-3.3, -1.8, 3.0, 1.25, -0.45, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(3.3, -1.8, 3.0, 1.25, 0.45, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#62cfe8'; ctx.strokeStyle = 'rgba(16,72,90,.9)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.ellipse(0, 0.4, 1.5, 3.7, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.restore();
+    }
   }
   // companion marker
   if (snap.companion) {

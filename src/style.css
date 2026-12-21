@@ -1110,6 +1110,9 @@ kbd {
   50% { box-shadow: 0 0 0 5px rgba(242, 184, 75, 0.3); }
 }
 .lg-cat { background: #b8f27a; box-shadow: 0 0 0 1px #35553a; }
+.lg-bee { background: #ffd34d; box-shadow: 0 0 0 1px #563808; border-radius: 2px; }
+.lg-snail { background: #f29b6b; box-shadow: 0 0 0 1px #5c2d14; }
+.lg-dragonfly { background: #62cfe8; box-shadow: 0 0 0 1px #10485a; border-radius: 2px 2px 4px 4px; }
 
 /* Moth / caterpillar prompts and labels */
 .prompt-emoji { font-size: 15px; line-height: 1; }

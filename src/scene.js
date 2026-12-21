@@ -2685,9 +2685,15 @@ export class MeadowWorld {
         specials.push({ id: a.id, x: a.group.position.x, z: a.group.position.z, rarity: a.wild.rarity, speciesId: a.speciesId, kind: a.kind });
       }
     }
+    const friends = [];
+    for (const a of this.friends.values()) {
+      if (!a.special) {
+        friends.push({ id: a.id, x: a.group.position.x, z: a.group.position.z, kind: a.kind, happy: a.happy > 0 });
+      }
+    }
     return {
       focusX: this.focus.x, focusZ: this.focus.z, yaw: this.yaw, pitch: this.pitch, dist: this.dist,
-      wilds, caterpillars, specials,
+      wilds, caterpillars, specials, friends,
       companion: this.companion ? { x: this.companion.group.position.x, z: this.companion.group.position.z, rarity: this.companion.bf.rarity } : null,
     };
   }
