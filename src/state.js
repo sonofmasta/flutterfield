@@ -6,6 +6,9 @@ import {
 } from './data.js';
 
 const SAVE_KEY = 'flutterfield-save-v1';
+const PROFILE_PREFIX = 'flutterfield-save-v2:';
+const LAST_NAME_KEY = 'flutterfield-last-name-v1';
+export const PLAYER_NAME_MAX = 24;
 export const COLLECTION_MAX = 100;
 export const DOCK_MAX = 5;
 export const FEED_COST = 5;
@@ -53,6 +56,21 @@ function defaults() {
 }
 
 export let state = defaults();
+export let playerName = '';
+let pendingLegacy = null;
+
+/** Trim and tidy a keeper name for display and storage. */
+export function cleanPlayerName(raw) {
+  return String(raw ?? '').replace(/\s+/g, ' ').trim().slice(0, PLAYER_NAME_MAX);
+}
+/** Case-insensitive key used to recognise a returning keeper's save. */
+export function normalizePlayerName(raw) {
+  return cleanPlayerName(raw).normalize('NFKC').toLowerCase();
+}
+function profileKey(name) {
+  const norm = normalizePlayerName(name);
+  return norm ? `${PROFILE_PREFIX}${encodeURIComponent(norm)}` : null;
+}
 
 function sanitize(raw) {
   const base = defaults();
@@ -119,21 +137,106 @@ function sanitize(raw) {
   return base;
 }
 
-export function loadState() {
-  try {
-    const raw = localStorage.getItem(SAVE_KEY);
-    if (raw) state = sanitize(JSON.parse(raw));
-  } catch (err) {
-    console.warn('Could not load save:', err);
-    state = defaults();
+/**
+ * Inspect a name without changing the active save: recognises returning
+ * keepers (case-insensitive) and tells the title screen whether they still
+ * need to pick a starter butterfly.
+ */
+export function lookupPlayer(rawName) {
+  const name = cleanPlayerName(rawName);
+  const key = profileKey(name);
+  if (!key) return { ok: false, name: '', exists: false, migrated: false, needsStarter: true };
+  let raw = null;
+  try { raw = localStorage.getItem(key); } catch (err) { /* ignore */ }
+  if (raw) {
+    let parsed = null;
+    try { parsed = sanitize(JSON.parse(raw)); } catch (err) { parsed = defaults(); }
+    const needsStarter = !parsed.starterClaimed && parsed.collection.length === 0 && parsed.nursery.length === 0;
+    return { ok: true, name, exists: true, migrated: false, needsStarter };
   }
-  return state;
+  if (pendingLegacy) {
+    let parsed;
+    try { parsed = sanitize(pendingLegacy); } catch (err) { parsed = defaults(); }
+    const needsStarter = !parsed.starterClaimed && parsed.collection.length === 0 && parsed.nursery.length === 0;
+    return { ok: true, name, exists: true, migrated: true, needsStarter };
+  }
+  return { ok: true, name, exists: false, migrated: false, needsStarter: true };
+}
+
+/**
+ * Boot: remember the last keeper's name for the title screen, and keep any
+ * older single-save game ready to be adopted by the first named keeper.
+ */
+export function loadLastPlayer() {
+  let last = '';
+  try { last = cleanPlayerName(localStorage.getItem(LAST_NAME_KEY) || ''); } catch (err) { /* ignore */ }
+  try {
+    const legacyRaw = localStorage.getItem(SAVE_KEY);
+    pendingLegacy = legacyRaw ? JSON.parse(legacyRaw) : null;
+  } catch (err) { pendingLegacy = null; }
+  state = defaults();
+  playerName = '';
+  return { name: last };
 }
 
 export function saveState() {
+  const key = profileKey(playerName);
+  if (!key) return;
   try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify(state));
+    localStorage.setItem(key, JSON.stringify(state));
+    localStorage.setItem(LAST_NAME_KEY, playerName);
   } catch (err) { /* private mode etc. */ }
+}
+
+/**
+ * Look up a name: returning keepers get their saved meadow back; unfamiliar
+ * names begin a fresh meadow without touching anyone else's save.
+ */
+export function selectPlayer(rawName) {
+  const name = cleanPlayerName(rawName);
+  const key = profileKey(name);
+  if (!key) return { ok: false, reason: 'name' };
+  let raw = null;
+  try { raw = localStorage.getItem(key); } catch (err) { /* ignore */ }
+  if (!raw && pendingLegacy) {
+    // First named keeper inherits a pre-names single save.
+    const legacy = pendingLegacy;
+    pendingLegacy = null;
+    state = sanitize(legacy);
+    playerName = name;
+    try {
+      localStorage.setItem(key, JSON.stringify(state));
+      localStorage.removeItem(SAVE_KEY);
+      localStorage.setItem(LAST_NAME_KEY, name);
+    } catch (err) { /* ignore */ }
+    emit('companion:changed', { butterfly: getCompanion() });
+    emit('state:changed', { reason: 'player', state });
+    return { ok: true, exists: true, migrated: true, name, state };
+  }
+  if (raw) {
+    let loaded;
+    try { loaded = sanitize(JSON.parse(raw)); } catch (err) { loaded = defaults(); }
+    state = loaded;
+    playerName = name;
+    try { localStorage.setItem(LAST_NAME_KEY, name); } catch (err) { /* ignore */ }
+    emit('companion:changed', { butterfly: getCompanion() });
+    emit('state:changed', { reason: 'player', state });
+    return { ok: true, exists: true, name, state };
+  }
+  state = defaults();
+  playerName = name;
+  emit('companion:changed', { butterfly: null });
+  emit('state:changed', { reason: 'player-new', state });
+  return { ok: true, exists: false, name, state };
+}
+
+/** Clear the active name (used when the name field is emptied). */
+export function clearPlayer() {
+  if (!playerName && state.collection.length === 0 && state.nursery.length === 0 && !state.starterClaimed) return;
+  playerName = '';
+  state = defaults();
+  emit('companion:changed', { butterfly: null });
+  emit('state:changed', { reason: 'player-cleared', state });
 }
 
 export function notify(reason = 'change') {
@@ -143,7 +246,13 @@ export function notify(reason = 'change') {
 }
 
 export function resetGame() {
-  try { localStorage.removeItem(SAVE_KEY); } catch (err) { /* ignore */ }
+  const key = profileKey(playerName);
+  try {
+    if (key) localStorage.removeItem(key);
+    localStorage.removeItem(SAVE_KEY);
+  } catch (err) { /* ignore */ }
+  pendingLegacy = null;
+  playerName = '';
   const sound = state.sound;
   const graphicsMode = state.graphicsMode;
   state = defaults();

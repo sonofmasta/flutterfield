@@ -11,13 +11,14 @@ import {
   createWild, rollRarity, getStats, getSpecies, getRarity, catchChance, uid, pick, randInt,
 } from './data.js';
 import {
-  state, loadState, bus, DOCK_MAX, COLLECTION_MAX, FEED_COST, FEED_ENERGY, FEED_XP, FEED_BOND, BATTLE_ENERGY,
-  FEEDS_TO_PUPATE, CHRYSALIS_MS, FEED_LEAVES_COST, LEAVES_CAP, LEAVES_REGEN_MS, GRAPHICS_MODES,
+  state, playerName, bus, DOCK_MAX, COLLECTION_MAX, FEED_COST, FEED_ENERGY, FEED_XP, FEED_BOND, BATTLE_ENERGY,
+  FEEDS_TO_PUPATE, CHRYSALIS_MS, FEED_LEAVES_COST, LEAVES_CAP, LEAVES_REGEN_MS, GRAPHICS_MODES, PLAYER_NAME_MAX,
   getDock, getReserve, getCompanion, getButterfly, markSeen, addCaught, addWildCaterpillar,
   addFoundChrysalis, releaseButterfly, giftFromFriend,
   feedButterfly, feedCaterpillar, regenLeaves, processEmergence, getNurseryItem, nurseryCounts,
   toggleDock, toggleCompanion, spendBattleEnergy, discoveredCount, seenCount, resetGame, setSound,
   setGraphicsMode, xpInfo, canChooseStarter, grantStarterButterfly,
+  loadLastPlayer, lookupPlayer, selectPlayer, cleanPlayerName,
 } from './state.js';
 import {
   renderPortrait, renderCaterpillarPortrait, renderChrysalisPortrait, PortraitLoop, raritySparkleCss,
@@ -64,13 +65,15 @@ let helpResetArmed = false;
 let lastMapDraw = 0;
 let tickerHandle = null;
 let selectedStarterId = STARTER_SPECIES[0]?.id || null;
+let starterNeeded = true;
+let playerPreview = { ok: false, name: '', exists: false, migrated: false, needsStarter: true };
 const els = {};
 
 // ===========================================================================
 // Boot
 // ===========================================================================
 function init() {
-  loadState();
+  const lastPlayer = loadLastPlayer();
   sfx.setEnabled(state.sound);
   Object.assign(els, {
     hud: $('#hud'), minimap: $('#minimap'), hints: $('#control-hints'), dock: $('#dock'),
@@ -78,8 +81,13 @@ function init() {
     popover: $('#bf-popover'), prompt: $('#approach-prompt'), modalRoot: $('#modal-root'),
     battleRoot: $('#battle-root'), toastStack: $('#toast-stack'), mapCanvas: $('#minimap-canvas'),
     startScreen: $('#start-screen'), soundOn: $('#sound-on-icon'), soundOff: $('#sound-off-icon'),
-    starterPicker: $('#starter-picker'),
+    starterPicker: $('#starter-picker'), playerForm: $('#player-form'),
+    playerName: $('#player-name'), playerStatus: $('#player-status'),
   });
+  if (els.playerName) {
+    els.playerName.maxLength = PLAYER_NAME_MAX;
+    els.playerName.value = lastPlayer.name || '';
+  }
 
   world = new MeadowWorld($('#scene-container'), {
     onWildApproach: (id) => { if (started && !activeModal && !activeBattle) openEncounter(id); },
@@ -103,7 +111,7 @@ function init() {
   spawnInitialCaterpillars();
   spawnInitialPupae();
   bindStaticEvents();
-  renderStarterPicker();
+  refreshPlayerPreview();
   updateHUD();
   renderDock();
   updateSoundUI();
@@ -117,6 +125,8 @@ function init() {
       get state() { return state; }, get modal() { return activeModal; }, get battle() { return activeBattle; },
       get emergenceQueue() { return emergenceQueue; }, flushEmergenceCelebrations,
       get respawnInfo() { return { nextWildSpawnAt, nextCatSpawnAt, nextPupaSpawnAt }; },
+      get playerName() { return playerName; }, get playerPreview() { return playerPreview; },
+      get started() { return started; },
     };
   }
 }
@@ -1679,12 +1689,15 @@ function renderHelp() {
           <span class="summary-pill">👋 Friends greeted <strong>${state.stats.friendsGreeted || 0}</strong></span>
           <span class="summary-pill">📖 Species <strong>${discoveredCount()}/${TOTAL_SPECIES}</strong></span>
         </div>
+        <div class="help-save-note">Playing as <b id="help-player-name"></b> — your meadow is saved under this keeper name. Resetting erases only this name's save.</div>
         <div class="help-actions">
           <button class="reset-btn" type="button" id="reset-btn">Reset meadow progress</button>
           <button class="btn btn-primary" type="button" data-close-modal>Back to the ${isAbove ? 'title' : 'meadow'}</button>
         </div>
       </div>
     </div>`;
+  const helpName = $('#help-player-name', els.modalRoot);
+  if (helpName) helpName.textContent = playerName || 'this keeper';
   const backdrop = $('[data-backdrop]', els.modalRoot);
   backdrop.addEventListener('click', (e) => { if (e.target === backdrop) closeModal(); });
   $$('[data-close-modal]', backdrop).forEach((b) => b.addEventListener('click', () => { sfx.click(); closeModal(); }));
@@ -1844,6 +1857,12 @@ function drawMinimap() {
 // ===========================================================================
 function bindStaticEvents() {
   $('#enter-btn').addEventListener('click', enterMeadow);
+  if (els.playerForm) {
+    els.playerForm.addEventListener('submit', (e) => { e.preventDefault(); enterMeadow(); });
+  }
+  if (els.playerName) {
+    els.playerName.addEventListener('input', refreshPlayerPreview);
+  }
   $('#start-help-btn').addEventListener('click', () => { sfx.unlock(); openHelp(); });
   $('#aviary-btn').addEventListener('click', () => { if (!started || activeModal || activeBattle) return; openAviary('aviary'); });
   $('#nursery-btn').addEventListener('click', () => { if (!started || activeModal || activeBattle) return; openAviary('nursery'); });
@@ -1932,10 +1951,49 @@ function bindStaticEvents() {
   });
 }
 
-function renderStarterPicker() {
+function refreshPlayerPreview() {
+  const raw = els.playerName ? els.playerName.value : '';
+  playerPreview = lookupPlayer(raw);
+  starterNeeded = playerPreview.needsStarter;
+  updatePlayerStatus();
+  renderStarterPicker();
+}
+
+function updatePlayerStatus(message = '') {
+  const status = els.playerStatus;
+  if (!status) return;
+  status.classList.remove('is-returning', 'is-new', 'is-error');
+  const name = playerPreview.name;
+  if (message) {
+    status.textContent = message;
+    status.classList.add('is-error');
+    return;
+  }
+  if (!name) {
+    status.textContent = 'Type your keeper name. Returning keepers get their saved meadow back; new names start fresh.';
+    return;
+  }
+  if (playerPreview.exists && playerPreview.migrated) {
+    status.textContent = `Welcome back! Your old meadow will be saved under “${name}”.`;
+    status.classList.add('is-returning');
+  } else if (playerPreview.exists) {
+    status.textContent = playerPreview.needsStarter
+      ? `Welcome back, ${name}! Pick a starter butterfly to begin.`
+      : `Welcome back, ${name} — we recognised your name and found your save.`;
+    status.classList.add('is-returning');
+  } else {
+    status.textContent = `New keeper “${name}” — no save found, so you’ll start a fresh meadow.`;
+    status.classList.add('is-new');
+  }
+}
+
+function renderStarterPicker(force = false) {
   const wrap = els.starterPicker;
   if (!wrap) return;
-  const show = canChooseStarter();
+  const show = starterNeeded;
+  const rendered = show ? '1' : '0';
+  if (!force && wrap.dataset.rendered === rendered) { wrap.hidden = !show; return; }
+  wrap.dataset.rendered = rendered;
   wrap.hidden = !show;
   if (!show) { wrap.innerHTML = ''; return; }
   if (!STARTER_SPECIES.some((sp) => sp.id === selectedStarterId)) selectedStarterId = STARTER_SPECIES[0]?.id || null;
@@ -1969,7 +2027,7 @@ function renderStarterPicker() {
       selectedStarterId = btn.dataset.starter;
       sfx.unlock();
       sfx.click();
-      renderStarterPicker();
+      renderStarterPicker(true);
     });
   });
 }
@@ -1977,7 +2035,28 @@ function renderStarterPicker() {
 function enterMeadow() {
   if (started) return;
   sfx.unlock();
+  const name = cleanPlayerName(els.playerName ? els.playerName.value : '');
+  if (!name) {
+    sfx.click();
+    updatePlayerStatus('Please enter a keeper name before entering the meadow.');
+    if (els.playerForm) {
+      els.playerForm.classList.remove('shake');
+      void els.playerForm.offsetWidth;
+      els.playerForm.classList.add('shake');
+    }
+    els.playerName?.focus();
+    return;
+  }
+  const selection = selectPlayer(name);
+  if (!selection.ok) {
+    updatePlayerStatus('That name cannot be used — try a different keeper name.');
+    return;
+  }
   sfx.click();
+  sfx.setEnabled(state.sound);
+  updateSoundUI();
+  world.setGraphicsMode(state.graphicsMode || 'auto');
+  refreshGraphicsUI();
   let newStarter = null;
   if (canChooseStarter()) {
     const chosen = STARTER_SPECIES.find((sp) => sp.id === selectedStarterId) || STARTER_SPECIES[0];
@@ -2000,8 +2079,11 @@ function enterMeadow() {
     if (newStarter) {
       const sp = SPECIES_BY_ID[newStarter.speciesId];
       showToast(`${sp.name} fluttered into your dock! Rare · Lv. ${newStarter.level} — tap it to feed or set it out.`, 'gold', sp.art.icon);
-    } else if (state.collection.length > 0 || state.nursery.length > 0) showToast('Welcome back! Your critters are glad to see you.', 'good', '🌸');
-    else showToast('Glide to a wild critter and press E to get a closer look — or find a caterpillar!', 'good', '🦋');
+    } else if (selection.migrated) {
+      showToast(`Welcome back, ${name}! Your old meadow is now saved under your name.`, 'good', '🌸');
+    } else if (selection.exists && (state.collection.length > 0 || state.nursery.length > 0)) {
+      showToast(`Welcome back, ${name}! Your critters are glad to see you.`, 'good', '🌸');
+    } else showToast('Glide to a wild critter and press E to get a closer look — or find a caterpillar!', 'good', '🦋');
   }, 800);
   setTimeout(() => {
     if (!state.collection.length && !state.nursery.length && !activeModal && !activeBattle) {

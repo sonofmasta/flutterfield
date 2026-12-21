@@ -115,6 +115,13 @@
             <div><strong>Catch, release, set out &amp; duel</strong><small>Fill your 100-critter collection, release extras to make room, send a favourite out as a companion, or challenge a wild critter to a funny side-by-side showdown.</small></div>
           </div>
         </div>
+        <form id="player-form" class="player-panel" autocomplete="off" novalidate>
+          <label class="player-label" for="player-name">Keeper name</label>
+          <div class="player-row">
+            <input id="player-name" class="player-input" name="player-name" type="text" maxlength="24" placeholder="Type your name…" autocomplete="off" autocapitalize="words" spellcheck="false" aria-describedby="player-status">
+          </div>
+          <p id="player-status" class="player-status" role="status" aria-live="polite"></p>
+        </form>
         <section id="starter-picker" class="starter-picker" aria-label="Choose your starter butterfly" hidden></section>
         <div class="start-cta">
           <button class="btn-start" id="enter-btn" type="button"><span>Enter the Meadow</span><i aria-hidden="true">→</i></button>

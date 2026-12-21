@@ -43,6 +43,8 @@ npm run models:pack     # tools/blender/models.json -> src/models.generated.js
 
 ## How to play
 
+Flutterfield asks for your **keeper name** on the title screen. If it recognises the name (ignoring capitalisation and extra spaces), it restores that keeper's saved meadow; an unfamiliar name starts a brand-new meadow without touching anyone else's save. A pre-names single save is adopted by the first name entered.
+
 New keepers choose one of three rare starter butterflies — **Monarch**, **Eastern Tiger Swallowtail** or **Blue Morpho** — to begin with at Lv. 9. Your starter joins the dock with full energy, ready to feed, set out or duel right away.
 
 | Action | Control |
@@ -71,7 +73,7 @@ New keepers choose one of three rare starter butterflies — **Monarch**, **East
 8. **Dock of five & Aviary** — caught/raised adults fill empty dock slots, then overflow to the Aviary. Swap them freely, feed them, **Release** them, or **Set Out** one as a 3D companion that flutters beside you (releasing a companion clears it).
 9. **Field Guide** — tracks seen/caught counts across all 40 species; discovering a species via its caterpillar, hidden pupa or wild special encounter reveals its adult card too.
 
-Progress (collection, dock, companion, nursery, leaves, nectar, field guide, stats including released/hidden finds/friends greeted, sound, graphics mode) is saved automatically in `localStorage`. Reset from **? → Reset meadow progress** (click twice to confirm).
+Progress (collection, dock, companion, nursery, leaves, nectar, field guide, stats including released/hidden finds/friends greeted, sound, graphics mode) is saved automatically in `localStorage` under your keeper name. Reset from **? → Reset meadow progress** (click twice to confirm) erases only that keeper's save, so the next visit with that name starts fresh and can pick a new starter butterfly.
 
 ## The cast
 
