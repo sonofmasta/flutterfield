@@ -396,7 +396,7 @@ function updateHUD() {
   const nectarPill = $('#nectar-pill');
   if (nectarPill) {
     const goldenXp = goldenNectarXp(state.dimension || 1);
-    nectarPill.title = `Nectar ${state.nectar} — earned in encounters and duels, spent feeding butterflies. Golden Nectar ${state.goldenNectar} — honeybees gift it; in Dimension ${clampDimension(state.dimension || 1)} one drop grants +${goldenXp} XP and +${GOLDEN_NECTAR_BOND} bond.`;
+    nectarPill.title = `Nectar ${state.nectar} — earned in encounters and duels, spent feeding butterflies. Golden Nectar ${state.goldenNectar} — honeybees and dragonflies gift it; in Dimension ${clampDimension(state.dimension || 1)} one drop grants +${goldenXp} XP and +${GOLDEN_NECTAR_BOND} bond.`;
   }
   $('#caught-count').textContent = state.collection.length;
   const capEl = $('#collection-cap');
@@ -545,7 +545,7 @@ function renderPopover() {
   const goldenTitle = atCap
     ? `At the Dimension ${state.dimension} level cap (Lv. ${levelCap}) — travel onward to keep levelling`
     : goldenCount <= 0
-      ? 'No Golden Nectar — greet honeybees in the meadow to collect some'
+      ? 'No Golden Nectar — greet honeybees or dragonflies in the meadow to collect some'
       : `Grants +${goldenXp} XP and +${GOLDEN_NECTAR_BOND} bond — no regular nectar or energy needed`;
   const goldenLabel = `✨ Golden Nectar <span style="opacity:.65">· +${goldenXp} XP · ${goldenCount} left</span>`;
   const feedLabel = full ? 'Full of nectar' : `🍯 Feed Nectar <span style="opacity:.65">· ${FEED_COST}</span>`;
@@ -587,7 +587,7 @@ function renderPopover() {
       <button class="btn btn-ghost" type="button" data-pop-action="dock">To Aviary</button>
       <button class="btn btn-release pop-release" type="button" data-pop-action="release" title="Set ${sp.name} free to make room in the 100-critter collection">🕊️ Release</button>
     </div>
-    <p class="pop-note">${atCap ? `Level cap for Dimension ${state.dimension} is Lv. ${levelCap} — travel to Dimension ${state.dimension + 1} to keep levelling. ` : ''}${isOut ? besideLine : `Dueling costs ${BATTLE_ENERGY} energy. Feed with nectar to restore ${FEED_ENERGY} energy, +${FEED_XP} XP and +${FEED_BOND} bond.`} Golden Nectar from honeybees grants +${goldenXp} XP here (doubles each dimension). Collection ${state.collection.length}/${COLLECTION_MAX}.</p>`;
+    <p class="pop-note">${atCap ? `Level cap for Dimension ${state.dimension} is Lv. ${levelCap} — travel to Dimension ${state.dimension + 1} to keep levelling. ` : ''}${isOut ? besideLine : `Dueling costs ${BATTLE_ENERGY} energy. Feed with nectar to restore ${FEED_ENERGY} energy, +${FEED_XP} XP and +${FEED_BOND} bond.`} Golden Nectar from honeybees and dragonflies grants +${goldenXp} XP here (doubles each dimension). Collection ${state.collection.length}/${COLLECTION_MAX}.</p>`;
   const c = $('#pop-canvas', els.popover);
   if (c) renderPortrait(c, bf, { fill: 0.92, offsetY: -2, sparkles: rarity.sparkle > 0 ? rarity.sparkle * 4 : 0, time: 1.15 });
 }
@@ -649,7 +649,7 @@ function handlePopAction(action, id, btn = null) {
   if (action === 'golden-feed') {
     const res = feedGoldenNectar(id);
     if (!res.ok) {
-      if (res.reason === 'none') showToast('No Golden Nectar! Greet honeybees in the meadow to collect some.', 'warn', '✨');
+      if (res.reason === 'none') showToast('No Golden Nectar! Greet honeybees or dragonflies in the meadow to collect some.', 'warn', '✨');
       else if (res.reason === 'cap') notifyLevelCap(sp);
       return;
     }
@@ -930,7 +930,7 @@ function greetFriend(friendId) {
   let line;
   if (f.kind === 'bee') line = bits.length ? `The honeybee shares a drop of golden nectar! ${bits.join(' · ')}` : 'The honeybee buzzes a happy thank-you!';
   else if (f.kind === 'snail') line = bits.length ? `The snail nudges a fresh leaf and a pinch of sweet bait your way! ${bits.join(' · ')}` : 'The snail wiggles its eyestalks happily!';
-  else line = bits.length ? `The dragonfly zips a joyful loop and leaves a gift! ${bits.join(' · ')}` : 'The dragonfly zips a joyful loop around you!';
+  else line = bits.length ? `The dragonfly zips a joyful loop and leaves nectar, a leaf and a drop of Golden Nectar! ${bits.join(' · ')}` : 'The dragonfly zips a joyful loop around you!';
   showToast(line, 'good', meta.emoji);
 }
 
@@ -1782,7 +1782,7 @@ function buildAviaryCard(bf, inDock, isOut) {
   const goldenTitle = atCap
     ? `At the Dimension ${state.dimension} level cap (Lv. ${levelCap}) — travel onward to keep levelling`
     : state.goldenNectar <= 0
-      ? 'No Golden Nectar — greet honeybees in the meadow to collect some'
+      ? 'No Golden Nectar — greet honeybees or dragonflies in the meadow to collect some'
       : `Grants +${goldenXp} XP and +${GOLDEN_NECTAR_BOND} bond`;
   let dockBtn;
   if (inDock) dockBtn = `<button class="btn btn-ghost" type="button" data-avi-action="dock" data-id="${bf.id}">To Aviary</button>`;
@@ -2095,7 +2095,7 @@ function renderAviary(preserveScroll = false) {
     } else if (action === 'golden-feed') {
       const res = feedGoldenNectar(id);
       if (!res.ok) {
-        if (res.reason === 'none') showToast('No Golden Nectar! Greet honeybees in the meadow to collect some.', 'warn', '✨');
+        if (res.reason === 'none') showToast('No Golden Nectar! Greet honeybees or dragonflies in the meadow to collect some.', 'warn', '✨');
         else if (res.reason === 'cap') notifyLevelCap(sp);
         return;
       }
@@ -2257,12 +2257,12 @@ function renderHelp() {
           <div class="help-card"><span class="help-ico">🧭</span><div><h3>Glide around the meadow</h3><p><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> or arrow keys to glide, <kbd>Shift</kbd> to dash. Drag to look around and scroll to zoom. Click the <b>Meadow Map</b> to fly there. Wild butterflies, moths, caterpillars and hidden pupae keep regenerating around the meadow — and snails, bees &amp; dragonflies are friendly locals you can say hello to: look for their peach, gold and teal markers on the map. Rare <b>special bees, snails and dragonflies</b> shimmer in the meadow as diamond gems and can be approached and caught too!</p></div></div>
           <div class="help-card"><span class="help-ico">🦋</span><div><h3>Approach &amp; catch</h3><p>Get close to a wild butterfly, moth, special bee, snail or dragonfly — when a glowing ring appears, press <kbd>E</kbd>, click it, or use the approach prompt. Catch odds depend on rarity; a failed swing lets it escape for a while. Your collection is capped at <b>${COLLECTION_MAX}</b> adults, so release critters you don't need to make room.<br><br><b>Sweet Bait 🍬</b> — in an encounter, press <b>Scatter Sweet Bait</b> before swinging to sharply raise catch chance (to at least <b>${Math.round(BAIT_MIN_CHANCE * 100)}%</b>, up to 97%) without needing to win a duel. You start with ${BAIT_START}; garden snails share more.</p></div></div>
           <div class="help-card"><span class="help-ico">⚔️</span><div><h3>Send out a critter to duel</h3><p>In an encounter, choose <b>Send Out</b> instead of catching. Pick a fighter from your dock and duel side-by-side. Dueling costs ${BATTLE_ENERGY} energy; winning earns nectar, XP and calms the wild critter, boosting its catch chance by up to +34%.</p></div></div>
-          <div class="help-card"><span class="help-ico">🍯</span><div><h3>Feed your dock</h3><p>Tap a critter in your dock, then <b>Feed Nectar</b> (${FEED_COST} nectar): +${FEED_ENERGY} energy, +${FEED_XP} XP and +${FEED_BOND} bond. Tired critters (under ${BATTLE_ENERGY} energy) can't duel until fed. Feeding can trigger a level-up!<br><br><b>Golden Nectar ✨</b> is a special honey from <b>honeybees</b> — feed a drop to any critter for <b>+${goldenNectarXp(state.dimension)} XP</b> and +${GOLDEN_NECTAR_BOND} bond in Dimension ${clampDimension(state.dimension)}. Its XP <b>doubles each dimension</b> (+${GOLDEN_NECTAR_XP} in Dimension 1, +${GOLDEN_NECTAR_XP * 2} in Dimension 2, +${GOLDEN_NECTAR_XP * 4} in Dimension 3, ...). It costs no regular nectar, works even at full energy, and pauses at the dimension's level cap.</p></div></div>
+          <div class="help-card"><span class="help-ico">🍯</span><div><h3>Feed your dock</h3><p>Tap a critter in your dock, then <b>Feed Nectar</b> (${FEED_COST} nectar): +${FEED_ENERGY} energy, +${FEED_XP} XP and +${FEED_BOND} bond. Tired critters (under ${BATTLE_ENERGY} energy) can't duel until fed. Feeding can trigger a level-up!<br><br><b>Golden Nectar ✨</b> is a special honey from <b>honeybees and dragonflies</b> — feed a drop to any critter for <b>+${goldenNectarXp(state.dimension)} XP</b> and +${GOLDEN_NECTAR_BOND} bond in Dimension ${clampDimension(state.dimension)}. Its XP <b>doubles each dimension</b> (+${GOLDEN_NECTAR_XP} in Dimension 1, +${GOLDEN_NECTAR_XP * 2} in Dimension 2, +${GOLDEN_NECTAR_XP * 4} in Dimension 3, ...). It costs no regular nectar, works even at full energy, and pauses at the dimension's level cap.</p></div></div>
           <div class="help-card"><span class="help-ico">🌌</span><div><h3>Endless dimensions</h3><p>When any critter reaches <b>Lv. ${DIMENSION_LEVEL_STEP}</b>, <b>Dimension 2</b> unlocks. Reach <b>Lv. ${DIMENSION_LEVEL_STEP * 2}</b> in Dimension 2 to unlock Dimension 3, then Lv. ${DIMENSION_LEVEL_STEP * 3} in Dimension 3, and so on forever. Every dimension has its own colour palette, wild critters <b>+${DIMENSION_LEVEL_STEP} levels</b> stronger, and a level cap of <b>Lv. ${DIMENSION_LEVEL_STEP} × dimension</b>. Travel any time from the <b>Dimension</b> button in the HUD.</p></div></div>
           <div class="help-card"><span class="help-ico">⚔️</span><div><h3>Friend Duels</h3><p>Open the <b>⚔️</b> button in the HUD to share a challenge link or short code for any critter in your dock — bees, snails, dragonflies, butterflies or moths. Anyone who opens it picks a fighter from their own dock and battles an AI copy of your champion from anywhere in the world; no server or sign-in needed. Friendly duels cost ${BATTLE_ENERGY} energy and wins earn nectar, XP and bond.</p></div></div>
           <div class="help-card"><span class="help-ico">🏡</span><div><h3>Dock of five, 100 collection &amp; Release</h3><p>Your dock holds five adults; extra catches wait in the aviary. The whole collection (dock + aviary) is capped at <b>${COLLECTION_MAX}</b> critters — catches and emergences pause at ${COLLECTION_MAX}/${COLLECTION_MAX} until you <b>Release</b> one from a card or dock popover. Released critters head back into the meadow and free a slot; releasing a full collection lets waiting chrysalises open right away.</p></div></div>
           <div class="help-card"><span class="help-ico">✨</span><div><h3>Set out a companion</h3><p>Use <b>Set Out</b> on a docked critter to have it flutter or crawl beside you in the meadow. Rare, Epic and Legendary species really do sparkle — the rarer they are, the stronger and sparklier.</p></div></div>
-          <div class="help-card wide"><span class="help-ico">🐛</span><div><h3>Caterpillars, hidden chrysalises &amp; meadow friends</h3><p>Every butterfly and moth starts life as a caterpillar! Pick up wiggly caterpillars near flower drifts (lime dots on the map), then feed them leaves in the <b>Nursery</b> — ${FEED_LEAVES_COST} leaves per meal, ${FEEDS_TO_PUPATE} meals to pupate into a jade chrysalis or silken cocoon. They open on their own about ${Math.round(CHRYSALIS_MS / 1000)}s later at a random level. Leaves regrow every ${Math.round(LEAVES_REGEN_MS / 1000)}s, up to ${LEAVES_CAP}. Special bees, snails &amp; dragonflies (diamond gems on the map) don't pass through a nursery — catch them wild!<br><br><b>Hidden pupae:</b> keep an eye out for a glint tucked under a tree, flower drift or leafy nook — a wild chrysalis or cocoon you can investigate with <kbd>E</kbd> and take to the Nursery (it's already pupated and emerges in roughly 15–25s).<br><br><b>Meadow friends:</b> get close to an ordinary garden snail 🐌, honeybee 🐝 or dragonfly 🐉 and press <kbd>E</kbd> to say hello. A snail shares a leaf and a pinch of <b>Sweet Bait</b> (+1 🍃 &amp; +1 🍬), a honeybee shares a drop of <b>Golden Nectar</b> (+1 ✨ — feed it to a critter for bonus XP), and a dragonfly brings both nectar and a leaf (+1 🍯 &amp; +1 🍃) — then each needs a short rest before another greeting.</p></div></div>
+          <div class="help-card wide"><span class="help-ico">🐛</span><div><h3>Caterpillars, hidden chrysalises &amp; meadow friends</h3><p>Every butterfly and moth starts life as a caterpillar! Pick up wiggly caterpillars near flower drifts (lime dots on the map), then feed them leaves in the <b>Nursery</b> — ${FEED_LEAVES_COST} leaves per meal, ${FEEDS_TO_PUPATE} meals to pupate into a jade chrysalis or silken cocoon. They open on their own about ${Math.round(CHRYSALIS_MS / 1000)}s later at a random level. Leaves regrow every ${Math.round(LEAVES_REGEN_MS / 1000)}s, up to ${LEAVES_CAP}. Special bees, snails &amp; dragonflies (diamond gems on the map) don't pass through a nursery — catch them wild!<br><br><b>Hidden pupae:</b> keep an eye out for a glint tucked under a tree, flower drift or leafy nook — a wild chrysalis or cocoon you can investigate with <kbd>E</kbd> and take to the Nursery (it's already pupated and emerges in roughly 15–25s).<br><br><b>Meadow friends:</b> get close to an ordinary garden snail 🐌, honeybee 🐝 or dragonfly 🐉 and press <kbd>E</kbd> to say hello. A snail shares a leaf and a pinch of <b>Sweet Bait</b> (+1 🍃 &amp; +1 🍬), a honeybee shares a drop of <b>Golden Nectar</b> (+1 ✨ — feed it to a critter for bonus XP), and a dragonfly brings nectar, a leaf and a drop of <b>Golden Nectar</b> (+1 🍯 &amp; +1 🍃 &amp; +1 ✨) — then each needs a short rest before another greeting.</p></div></div>
         </div>
         <div class="help-rarity">
           <h3>Rarity &amp; strength</h3>

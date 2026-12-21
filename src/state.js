@@ -457,7 +457,7 @@ export function giftFromFriend(kind) {
   const recipes = {
     snail: { leaves: 1, bait: BAIT_SNAIL_GIFT },
     bee: { goldenNectar: 1 },
-    dragonfly: { nectar: 1, leaves: 1 },
+    dragonfly: { nectar: 1, leaves: 1, goldenNectar: 1 },
   };
   const recipe = recipes[kind];
   if (!recipe) return { ok: false };
