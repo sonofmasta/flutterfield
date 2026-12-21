@@ -650,6 +650,15 @@ export function feedButterfly(id) {
  * Feed a critter a drop of Golden Nectar (gifted by honeybees): grants bonus
  * XP and a little bond without spending regular nectar or needing energy.
  */
+/**
+ * XP granted by one drop of Golden Nectar in the given dimension. Each new
+ * dimension doubles the previous dimension's reward: 60, 120, 240, 480...
+ */
+export function goldenNectarXp(dimension = state.dimension) {
+  const dim = clampDimension(dimension);
+  return GOLDEN_NECTAR_XP * 2 ** Math.min(dim - 1, 60);
+}
+
 export function feedGoldenNectar(id) {
   const bf = getButterfly(id);
   if (!bf) return { ok: false, reason: 'missing' };
@@ -658,11 +667,12 @@ export function feedGoldenNectar(id) {
   if (bf.level >= cap) return { ok: false, reason: 'cap', cap };
   state.goldenNectar -= 1;
   bf.bond = Math.min(100, bf.bond + GOLDEN_NECTAR_BOND);
-  const level = gainXp(bf, GOLDEN_NECTAR_XP);
+  const xpGain = goldenNectarXp(state.dimension);
+  const level = gainXp(bf, xpGain);
   state.stats.goldenNectarFed = (state.stats.goldenNectarFed || 0) + 1;
   notify('golden-nectar');
   return {
-    ok: true, butterfly: bf, xpGain: GOLDEN_NECTAR_XP, bondGain: GOLDEN_NECTAR_BOND,
+    ok: true, butterfly: bf, xpGain, bondGain: GOLDEN_NECTAR_BOND,
     remaining: state.goldenNectar, ...level,
   };
 }
