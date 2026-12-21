@@ -2314,6 +2314,37 @@ function enterMeadow() {
   updateHUD();
   renderDock();
   updateDockOffset();
+  // A pre-dimensions save (or one loaded above the current cap) unlocks its
+  // next dimension silently in sanitize(), so make the way forward obvious.
+  if (state.unlockedDimension > state.dimension) {
+    const cap = dimensionLevelCap(state.dimension);
+    const highest = highestOwnedLevel();
+    if (highest >= cap) {
+      const nextDim = Math.min(state.dimension + 1, state.unlockedDimension);
+      const th = dimensionTheme(nextDim);
+      const promptKey = `ff-dim-${nextDim}-prompted:${cleanPlayerName(playerName).toLowerCase()}`;
+      let alreadyPrompted = false;
+      try { alreadyPrompted = sessionStorage.getItem(promptKey) === '1'; } catch (err) { /* ignore */ }
+      if (!alreadyPrompted) {
+        try { sessionStorage.setItem(promptKey, '1'); } catch (err) { /* ignore */ }
+      }
+      dimensionAlert = true;
+      updateHUD();
+      setTimeout(() => {
+        if (!started || activeBattle) return;
+        sfx.levelUp();
+        showToast(`Dimension ${nextDim} — ${th.name} is unlocked! Your Lv. ${highest} critter is at or above the Dimension ${state.dimension} cap (Lv. ${cap}).`, 'gold', th.icon);
+      }, 1400);
+      if (!alreadyPrompted) {
+        setTimeout(() => {
+          if (!started || activeModal || activeBattle) return;
+          openDimensions();
+          dimensionAlert = true;
+          updateHUD();
+        }, 1900);
+      }
+    }
+  }
   setTimeout(() => {
     if (newStarter) {
       const sp = SPECIES_BY_ID[newStarter.speciesId];

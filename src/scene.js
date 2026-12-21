@@ -8,8 +8,9 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
-  SPECIES_BY_ID, RARITIES, calcStats, clamp, rand, randInt, mulberry32,
+  SPECIES_BY_ID, RARITIES, calcStats, clamp, rand, randInt, mulberry32, wildLevelRange,
 } from './data.js';
+import { clampDimension } from './dimensions.js';
 import { getWingCanvas } from './art.js';
 import { getBlenderGeometry, getTaggedGeometry } from './models.js';
 
@@ -1089,8 +1090,9 @@ class FriendAgent {
     this.radius = kind === 'dragonfly' ? FRIEND_RADIUS + 0.7 : kind === 'snail' ? FRIEND_RADIUS - 0.3 : FRIEND_RADIUS;
     this.cooldown = kind === 'dragonfly' ? 30000 : kind === 'bee' ? 35000 : 40000;
     if (this.special && this.species) {
-      const r = RARITIES[this.species.rarity];
-      this.level = randInt(r.levels[0], r.levels[1]);
+      const dimension = clampDimension(world.dimension || 1);
+      const [lo, hi] = wildLevelRange(this.species.rarity, dimension);
+      this.level = randInt(lo, hi);
       this.variance = Number(rand(0.97, 1.03).toFixed(3));
       this.seed = randInt(1, 9999999);
       this.calmed = false;
@@ -1098,7 +1100,7 @@ class FriendAgent {
       this.wild = {
         id, speciesId, rarity: this.species.rarity, level: this.level,
         variance: this.variance, seed: this.seed, stats, hp: stats.hp,
-        calmed: false, initial: true, tierIndex: 0,
+        calmed: false, initial: true, tierIndex: 0, dimension,
       };
       this.radius += 0.25;
     }
@@ -1387,6 +1389,7 @@ export class MeadowWorld {
     this.paused = false;
     this.frameCount = 0;
     this.doSparkles = true;
+    this.dimension = 1;
 
     // Adaptive graphics
     this.graphicsMode = opts.graphicsMode && (opts.graphicsMode === 'auto' || QUALITY_TIERS[opts.graphicsMode]) ? opts.graphicsMode : 'auto';
@@ -2369,6 +2372,7 @@ export class MeadowWorld {
   setDimensionTheme(theme) {
     if (!theme) return;
     this.currentDimensionTheme = theme;
+    this.dimension = clampDimension(theme.dimension || 1);
     const u = this.skyMat?.uniforms;
     if (u) {
       u.topColor.value.set(theme.skyTop);
