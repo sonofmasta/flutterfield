@@ -31,11 +31,15 @@
         </div>
       </div>
       <div class="hud-right">
+        <button class="res-pill res-btn dimension-pill" id="dimension-btn" type="button" title="Dimensions — reach Lv. 20 to unlock the next one">
+          <span class="res-icon dimension" id="dimension-icon" aria-hidden="true">🌼</span>
+          <div><span class="res-label">Dimension</span><strong id="dimension-label">1</strong></div>
+        </button>
         <div class="res-pill" id="nectar-pill" title="Nectar — earned in encounters and duels, spent feeding butterflies">
           <span class="res-icon nectar" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none"><path d="M12 2.8c3.4 4.2 6.2 7.3 6.2 10.9a6.2 6.2 0 1 1-12.4 0C5.8 10.1 8.6 7 12 2.8z" fill="currentColor"/><path d="M9.4 14.6a2.8 2.8 0 0 0 2.2 2.8" stroke="#fff7e2" stroke-width="1.5" stroke-linecap="round" opacity=".8"/></svg>
           </span>
-          <div><span class="res-label">Nectar</span><strong id="nectar-count">30</strong></div>
+          <div><span class="res-label">Nectar</span><strong><span id="nectar-count">30</span><span class="golden-nectar-mini" title="Golden Nectar — honeybees gift it; feed it to a critter for bonus XP">✨<span id="golden-nectar-count">1</span></span></strong></div>
         </div>
         <button class="res-pill res-btn" id="nursery-btn" type="button" title="Open the caterpillar nursery">
           <span class="res-icon nursery" aria-hidden="true">
@@ -108,11 +112,11 @@
           </div>
           <div class="start-feature">
             <span class="feature-ico">🐛</span>
-            <div><strong>Raise caterpillars &amp; feed your dock</strong><small>Pick up caterpillars near flower drifts, feed them leaves to form a chrysalis or cocoon, then watch them emerge as adults. Treat your dock of five to nectar too.</small></div>
+            <div><strong>Raise caterpillars &amp; feed your dock</strong><small>Pick up caterpillars near flower drifts, feed them leaves to form a chrysalis or cocoon, then watch them emerge as adults. Treat your dock of five to nectar and honeybee-gifted golden nectar for bonus XP too.</small></div>
           </div>
           <div class="start-feature">
             <span class="feature-ico">⚔️</span>
-            <div><strong>Catch, release, set out &amp; duel</strong><small>Fill your 100-critter collection, release extras to make room, send a favourite out as a companion, or challenge a wild critter to a funny side-by-side showdown.</small></div>
+            <div><strong>Catch, release, set out &amp; duel</strong><small>Fill your 100-critter collection, release extras to make room, send a favourite out as a companion, challenge a wild critter to a funny side-by-side showdown, and unlock endless higher-level dimensions.</small></div>
           </div>
         </div>
         <form id="player-form" class="player-panel" autocomplete="off" novalidate>

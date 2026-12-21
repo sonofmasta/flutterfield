@@ -1,6 +1,7 @@
 // ---------------------------------------------------------------------------
 // Flutterfield — creatures, rarities and battle maths
 // ---------------------------------------------------------------------------
+import { dimensionLevelOffset } from './dimensions.js';
 
 export const RARITY_ORDER = ['common', 'uncommon', 'rare', 'epic', 'legendary'];
 
@@ -752,10 +753,19 @@ export function getRarity(bfOrRarity) {
   return RARITIES[id] ?? RARITIES.common;
 }
 
+/** Level range wild critters of a rarity spawn at in a given dimension. */
+export function wildLevelRange(rarityId, dimension = 1) {
+  const r = RARITIES[rarityId] ?? RARITIES.common;
+  const offset = dimensionLevelOffset(dimension);
+  return [r.levels[0] + offset, r.levels[1] + offset];
+}
+
 export function createWild(speciesId, opts = {}) {
   const species = SPECIES_BY_ID[speciesId];
   const r = RARITIES[species.rarity];
-  const level = opts.level ?? randInt(r.levels[0], r.levels[1]);
+  const dimension = Math.max(1, Math.floor(Number(opts.dimension) || 1));
+  const [lo, hi] = wildLevelRange(species.rarity, dimension);
+  const level = opts.level ?? randInt(lo, hi);
   const variance = opts.variance ?? Number(rand(0.97, 1.03).toFixed(3));
   const seed = opts.seed ?? randInt(1, 9999999);
   const stats = calcStats(speciesId, level, variance);
@@ -763,6 +773,7 @@ export function createWild(speciesId, opts = {}) {
     id: opts.id ?? uid('w'),
     speciesId, rarity: species.rarity, level, variance, seed, stats,
     hp: stats.maxHp, calmed: false, initial: Boolean(opts.initial), tierIndex: opts.tierIndex ?? 0,
+    dimension,
   };
 }
 

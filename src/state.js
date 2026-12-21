@@ -3,7 +3,11 @@
 // ---------------------------------------------------------------------------
 import {
   SPECIES_BY_ID, RARITIES, STARTER_SPECIES_IDS, STARTER_LEVEL, getStats, createCaught, xpNeeded, clamp, uid, rand, randInt,
+  wildLevelRange,
 } from './data.js';
+import {
+  MAX_CRITTER_LEVEL, clampDimension, dimensionForLevel, dimensionLevelCap,
+} from './dimensions.js';
 
 const SAVE_KEY = 'flutterfield-save-v1';
 const PROFILE_PREFIX = 'flutterfield-save-v2:';
@@ -15,6 +19,9 @@ export const FEED_COST = 5;
 export const FEED_ENERGY = 30;
 export const FEED_XP = 16;
 export const FEED_BOND = 5;
+export const GOLDEN_NECTAR_XP = 60;
+export const GOLDEN_NECTAR_BOND = 2;
+export const GOLDEN_NECTAR_START = 1;
 export const BATTLE_ENERGY = 15;
 
 // Caterpillar nursery
@@ -36,6 +43,7 @@ export function emit(type, detail = {}) {
 function defaults() {
   return {
     nectar: 30,
+    goldenNectar: GOLDEN_NECTAR_START,
     collection: [],
     dock: [],
     companionId: null,
@@ -47,10 +55,13 @@ function defaults() {
     graphicsMode: 'auto',
     starterClaimed: false,
     starterSpeciesId: null,
+    dimension: 1,
+    unlockedDimension: 1,
     stats: {
       caught: 0, battlesWon: 0, battlesLost: 0, fed: 0, steps: 0,
       raised: 0, caterpillars: 0, nurseryFeeds: 0,
       released: 0, foundChrysalises: 0, friendsGreeted: 0,
+      goldenNectarFed: 0, goldenNectarGifted: 0,
     },
   };
 }
@@ -76,6 +87,10 @@ function sanitize(raw) {
   const base = defaults();
   if (!raw || typeof raw !== 'object') return base;
   base.nectar = clamp(Number.isFinite(raw.nectar) ? Math.round(raw.nectar) : 30, 0, 99999);
+  base.goldenNectar = clamp(
+    Number.isFinite(raw.goldenNectar) ? Math.round(raw.goldenNectar) : GOLDEN_NECTAR_START,
+    0, 9999,
+  );
   base.sound = raw.sound !== false;
   base.stats = { ...base.stats, ...(raw.stats || {}) };
   base.leaves = clamp(Number.isFinite(raw.leaves) ? Math.round(raw.leaves) : LEAVES_START, 0, LEAVES_CAP);
@@ -97,6 +112,7 @@ function sanitize(raw) {
       readyAt: stage === 'chrysalis' ? (Number.isFinite(n.readyAt) ? n.readyAt : Date.now() + CHRYSALIS_MS) : 0,
       addedAt: n.addedAt || Date.now(),
       found: Boolean(n.found),
+      dimension: clampDimension(n.dimension ?? 1),
     });
   }
   const seenIds = new Set();
@@ -108,7 +124,7 @@ function sanitize(raw) {
       id: String(b.id),
       speciesId: b.speciesId,
       rarity: species.rarity,
-      level: clamp(Math.round(b.level) || 1, 1, 40),
+      level: clamp(Math.round(b.level) || 1, 1, MAX_CRITTER_LEVEL),
       xp: Math.max(0, Math.round(b.xp) || 0),
       energy: clamp(Number.isFinite(b.energy) ? Math.round(b.energy) : 85, 0, 100),
       bond: clamp(Number.isFinite(b.bond) ? Math.round(b.bond) : 5, 0, 100),
@@ -134,6 +150,13 @@ function sanitize(raw) {
   }
   base.starterClaimed = Boolean(raw.starterClaimed || base.collection.length > 0 || base.nursery.length > 0);
   base.starterSpeciesId = STARTER_SPECIES_IDS.includes(raw.starterSpeciesId) ? raw.starterSpeciesId : null;
+  // Dimensions: high-water mark is preserved, and old saves that already own
+  // high-level critters unlock the matching dimensions automatically.
+  let highestLevel = 0;
+  for (const b of base.collection) if (b.level > highestLevel) highestLevel = b.level;
+  const derivedUnlocked = dimensionForLevel(highestLevel);
+  base.unlockedDimension = Math.max(clampDimension(raw.unlockedDimension ?? 1), derivedUnlocked);
+  base.dimension = Math.min(clampDimension(raw.dimension ?? 1), base.unlockedDimension);
   return base;
 }
 
@@ -374,6 +397,7 @@ export function addWildCaterpillar(critter) {
     readyAt: 0,
     addedAt: Date.now(),
     found: false,
+    dimension: clampDimension(critter.dimension ?? state.dimension),
   };
   state.nursery.push(item);
   if (!state.dex[sp.id]) state.dex[sp.id] = { caught: 0, seen: 0 };
@@ -397,6 +421,7 @@ export function addFoundChrysalis(pupa) {
     readyAt: now + randInt(FOUND_CHRYSALIS_MIN_MS, FOUND_CHRYSALIS_MAX_MS),
     addedAt: now,
     found: true,
+    dimension: clampDimension(pupa.dimension ?? state.dimension),
   };
   state.nursery.push(item);
   if (!state.dex[sp.id]) state.dex[sp.id] = { seen: 0, caught: 0 };
@@ -426,17 +451,23 @@ export function releaseButterfly(id) {
 export function giftFromFriend(kind) {
   const recipes = {
     snail: { leaves: 1 },
-    bee: { nectar: 1 },
+    bee: { goldenNectar: 1 },
     dragonfly: { nectar: 1, leaves: 1 },
   };
   const recipe = recipes[kind];
   if (!recipe) return { ok: false };
-  const given = { nectar: 0, leaves: 0 };
+  const given = { nectar: 0, leaves: 0, goldenNectar: 0 };
   if (recipe.nectar) { state.nectar += recipe.nectar; given.nectar = recipe.nectar; }
   if (recipe.leaves) {
     const before = state.leaves;
     state.leaves = Math.min(LEAVES_CAP, state.leaves + recipe.leaves);
     given.leaves = state.leaves - before;
+  }
+  if (recipe.goldenNectar) {
+    const before = state.goldenNectar;
+    state.goldenNectar = Math.min(9999, before + recipe.goldenNectar);
+    given.goldenNectar = state.goldenNectar - before;
+    if (given.goldenNectar) state.stats.goldenNectarGifted = (state.stats.goldenNectarGifted || 0) + given.goldenNectar;
   }
   state.stats.friendsGreeted = (state.stats.friendsGreeted || 0) + 1;
   notify('friend');
@@ -492,9 +523,11 @@ export function processEmergence(now = Date.now()) {
     state.nursery.splice(idx, 1);
     const sp = SPECIES_BY_ID[item.speciesId];
     const r = RARITIES[sp.rarity];
-    const level = randInt(r.levels[0], r.levels[1]);
+    const itemDimension = clampDimension(item.dimension ?? 1);
+    const [lo, hi] = wildLevelRange(sp.rarity, itemDimension);
+    const level = randInt(lo, hi);
     const wildLike = {
-      speciesId: sp.id, rarity: sp.rarity, level,
+      speciesId: sp.id, rarity: sp.rarity, level, dimension: itemDimension,
       variance: Number(rand(0.97, 1.03).toFixed(3)),
       seed: randInt(1, 9999999),
     };
@@ -513,6 +546,39 @@ export function setGraphicsMode(mode) {
   if (!GRAPHICS_MODES.includes(mode)) return;
   state.graphicsMode = mode;
   saveState();
+}
+
+// ---------------------------------------------------------------------------
+// Endless dimensions
+// ---------------------------------------------------------------------------
+export function highestOwnedLevel() {
+  let max = 0;
+  for (const b of state.collection) if (b.level > max) max = b.level;
+  return max;
+}
+
+/** Raise the unlock high-water mark if any owned critter has levelled far enough. */
+export function checkDimensionUnlocks() {
+  const derived = dimensionForLevel(highestOwnedLevel());
+  if (derived <= state.unlockedDimension) return 0;
+  const previous = state.unlockedDimension;
+  state.unlockedDimension = derived;
+  emit('dimension:unlocked', { unlocked: derived, previous, firstNew: previous + 1 });
+  return derived;
+}
+
+/** Travel to an unlocked dimension. The meadow wildlife is respawned by the caller. */
+export function travelToDimension(dimension) {
+  const target = clampDimension(dimension);
+  if (target > state.unlockedDimension) {
+    return { ok: false, reason: 'locked', dimension: state.dimension, unlocked: state.unlockedDimension };
+  }
+  if (target === state.dimension) {
+    return { ok: false, reason: 'same', dimension: state.dimension, unlocked: state.unlockedDimension };
+  }
+  state.dimension = target;
+  notify('dimension');
+  return { ok: true, dimension: target, unlocked: state.unlockedDimension };
 }
 
 export function toggleDock(id) {
@@ -551,14 +617,17 @@ export function toggleCompanion(id) {
 
 export function gainXp(bf, amount) {
   const oldLevel = bf.level;
+  const cap = dimensionLevelCap(state.dimension);
   bf.xp += amount;
   let levelUps = 0;
-  while (bf.level < 40 && bf.xp >= xpNeeded(bf.level)) {
+  while (bf.level < cap && bf.xp >= xpNeeded(bf.level)) {
     bf.xp -= xpNeeded(bf.level);
     bf.level += 1;
     levelUps += 1;
   }
-  return { levelUps, oldLevel, newLevel: bf.level };
+  if (bf.level >= cap) bf.xp = Math.min(bf.xp, xpNeeded(bf.level));
+  if (levelUps > 0) checkDimensionUnlocks();
+  return { levelUps, oldLevel, newLevel: bf.level, atCap: bf.level >= cap };
 }
 
 export function feedButterfly(id) {
@@ -575,6 +644,27 @@ export function feedButterfly(id) {
   const level = gainXp(bf, FEED_XP);
   notify('feed');
   return { ok: true, butterfly: bf, energyGained: bf.energy - before, ...level, xpGain: FEED_XP };
+}
+
+/**
+ * Feed a critter a drop of Golden Nectar (gifted by honeybees): grants bonus
+ * XP and a little bond without spending regular nectar or needing energy.
+ */
+export function feedGoldenNectar(id) {
+  const bf = getButterfly(id);
+  if (!bf) return { ok: false, reason: 'missing' };
+  if (state.goldenNectar <= 0) return { ok: false, reason: 'none' };
+  const cap = dimensionLevelCap(state.dimension);
+  if (bf.level >= cap) return { ok: false, reason: 'cap', cap };
+  state.goldenNectar -= 1;
+  bf.bond = Math.min(100, bf.bond + GOLDEN_NECTAR_BOND);
+  const level = gainXp(bf, GOLDEN_NECTAR_XP);
+  state.stats.goldenNectarFed = (state.stats.goldenNectarFed || 0) + 1;
+  notify('golden-nectar');
+  return {
+    ok: true, butterfly: bf, xpGain: GOLDEN_NECTAR_XP, bondGain: GOLDEN_NECTAR_BOND,
+    remaining: state.goldenNectar, ...level,
+  };
 }
 
 export function spendBattleEnergy(id) {

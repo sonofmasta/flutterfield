@@ -1470,6 +1470,7 @@ export class MeadowWorld {
     const fill = new THREE.DirectionalLight(new THREE.Color('#ffd9b0'), 0.35);
     fill.position.set(20, 14, 20);
     this.scene.add(fill);
+    this.fill = fill;
   }
 
   _buildSky() {
@@ -1481,6 +1482,8 @@ export class MeadowWorld {
         midColor: { value: new THREE.Color('#72b9ec') },
         horizonColor: { value: new THREE.Color('#ffc890') },
         sunColor: { value: new THREE.Color('#fff0cd') },
+        cloudShade: { value: new THREE.Color('#ffc7ad') },
+        cloudLight: { value: new THREE.Color('#fff7ed') },
         sunDir: { value: new THREE.Vector3(-0.43, 0.115, -0.9).normalize() },
       },
       vertexShader: /* glsl */`
@@ -1492,6 +1495,7 @@ export class MeadowWorld {
         }`,
       fragmentShader: /* glsl */`
         uniform vec3 topColor; uniform vec3 midColor; uniform vec3 horizonColor; uniform vec3 sunColor; uniform vec3 sunDir;
+        uniform vec3 cloudShade; uniform vec3 cloudLight;
         varying vec3 vSkyDir;
         float puff(vec2 p, vec2 c, vec2 r) {
           vec2 d = (p - c) / r;
@@ -1522,7 +1526,7 @@ export class MeadowWorld {
           float c5 = puff(p, vec2(1.45, 0.136), vec2(0.26, 0.028)) + 0.9 * puff(p, vec2(1.38, 0.16), vec2(0.12, 0.04)) + 0.85 * puff(p, vec2(1.53, 0.166), vec2(0.13, 0.04)) + 0.6 * puff(p, vec2(1.46, 0.124), vec2(0.3, 0.022));
           float cover = clamp((c1 + c2 + c3 + c4 + c5) * 0.85, 0.0, 1.0);
           cover = smoothstep(0.18, 0.82, cover + 0.18);
-          vec3 cloudCol = mix(vec3(1.0, 0.78, 0.68), vec3(1.0, 0.97, 0.93), smoothstep(0.11, 0.185, el));
+          vec3 cloudCol = mix(cloudShade, cloudLight, smoothstep(0.11, 0.185, el));
           col = mix(col, cloudCol, cover * 0.72);
           gl_FragColor = vec4(col, 1.0);
         }`,
@@ -1531,6 +1535,7 @@ export class MeadowWorld {
     this.sky.renderOrder = -100;
     this.sky.frustumCulled = false;
     this.scene.add(this.sky);
+    this.skyMat = skyMat;
 
     // Soft sun halo sprite
     const sc = document.createElement('canvas'); sc.width = 256; sc.height = 256;
@@ -1544,6 +1549,7 @@ export class MeadowWorld {
     sunSprite.position.set(-150, 30, -318);
     sunSprite.scale.set(115, 115, 1);
     this.scene.add(sunSprite);
+    this.sunSprite = sunSprite;
 
     // Clouds
     const cloudCanvas = document.createElement('canvas'); cloudCanvas.width = 512; cloudCanvas.height = 256;
@@ -1616,18 +1622,19 @@ export class MeadowWorld {
     terrain.receiveShadow = true;
     this.scene.add(terrain);
     this.terrain = terrain;
+    this.terrainMat = mat;
   }
 
   _buildPond() {
     const geo = new THREE.CircleGeometry(1, 72);
     const mat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide,
-      uniforms: { uTime: { value: 0 } },
+      uniforms: { uTime: { value: 0 }, uTint: { value: new THREE.Color('#ffffff') } },
       vertexShader: /* glsl */`
         varying vec2 vUv; varying vec3 vWorld;
         void main(){ vUv = uv; vec4 wp = modelMatrix * vec4(position,1.0); vWorld = wp.xyz; gl_Position = projectionMatrix * viewMatrix * wp; }`,
       fragmentShader: /* glsl */`
-        uniform float uTime; varying vec2 vUv; varying vec3 vWorld;
+        uniform float uTime; uniform vec3 uTint; varying vec2 vUv; varying vec3 vWorld;
         void main(){
           vec2 p = vUv * 2.0 - 1.0;
           float r = length(p);
@@ -1642,7 +1649,7 @@ export class MeadowWorld {
           col = mix(col, warm, smoothstep(-0.1, -0.95, p.x) * 0.6 * (0.5 + 0.5 * sin(p.y * 7.0 + uTime * 0.3)));
           col += ripple * vec3(0.5, 0.62, 0.62) * 0.34;
           float alpha = smoothstep(1.0, 0.86, r) * 0.94;
-          gl_FragColor = vec4(col, alpha);
+          gl_FragColor = vec4(col * uTint, alpha);
         }`,
     });
     const water = new THREE.Mesh(geo, mat);
@@ -1652,6 +1659,7 @@ export class MeadowWorld {
     water.renderOrder = 2;
     this.scene.add(water);
     this.water = water;
+    this.waterMat = mat;
 
     // lily pads + lotus blossoms — each set merged into one mesh
     const rnd = mulberry32(5512);
@@ -1664,9 +1672,11 @@ export class MeadowWorld {
       return colorize(g, i % 2 ? '#4d8a4d' : '#5c9a54');
     });
     padProto.dispose();
-    const padMesh = new THREE.Mesh(mergeGeometries(padParts, false), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide }));
+    const padMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide });
+    const padMesh = new THREE.Mesh(mergeGeometries(padParts, false), padMat);
     padParts.forEach((p) => p.dispose());
     this.scene.add(padMesh);
+    this.padMat = padMat;
 
     const lotusProto = (() => {
       const parts = [];
@@ -1682,9 +1692,11 @@ export class MeadowWorld {
       return g;
     });
     lotusProto.dispose();
-    const lotusMesh = new THREE.Mesh(mergeGeometries(lotusParts, false), new THREE.MeshLambertMaterial({ vertexColors: true }));
+    const lotusMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    const lotusMesh = new THREE.Mesh(mergeGeometries(lotusParts, false), lotusMat);
     lotusParts.forEach((p) => p.dispose());
     this.scene.add(lotusMesh);
+    this.lotusMat = lotusMat;
 
     // Shore stones — merged into a single flat-shaded mesh
     const stoneProtos = [new THREE.DodecahedronGeometry(1, 0), new THREE.IcosahedronGeometry(1, 0), new THREE.DodecahedronGeometry(1, 0)];
@@ -1701,11 +1713,13 @@ export class MeadowWorld {
       stoneParts.push(colorize(g, i % 2 ? '#b8ad9c' : '#9d968c'));
     }
     stoneProtos.forEach((p) => p.dispose());
-    const stoneMesh = new THREE.Mesh(mergeGeometries(stoneParts, false), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, flatShading: true }));
+    const stoneMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, flatShading: true });
+    const stoneMesh = new THREE.Mesh(mergeGeometries(stoneParts, false), stoneMat);
     stoneParts.forEach((p) => p.dispose());
     stoneMesh.castShadow = true;
     stoneMesh.receiveShadow = true;
     this.scene.add(stoneMesh);
+    this.stoneMat = stoneMat;
   }
 
   _treeSpecs() {
@@ -1737,6 +1751,7 @@ export class MeadowWorld {
     const treeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true });
     this.treeMat = treeMat;
     const ropeMat = new THREE.LineBasicMaterial({ color: '#4d3523' });
+    this.ropeMat = ropeMat;
     const blobProto = new THREE.IcosahedronGeometry(1, 1);
     const specs = this._treeSpecs();
     this.treeSpecs = specs;
@@ -1911,6 +1926,7 @@ export class MeadowWorld {
       flowerMeshes.push(mesh);
     }
     this.flowerMeshes = flowerMeshes;
+    this.flowerMat = flowerMat;
 
     // ---------------- grass blades ----------------
     const bladeGeo = (() => {
@@ -1942,6 +1958,7 @@ export class MeadowWorld {
         uTime: this.wind,
         uFogColor: { value: new THREE.Color('#f7d6b4') },
         uFogNear: { value: 52 }, uFogFar: { value: 145 },
+        uTint: { value: new THREE.Color('#ffffff') },
       },
       vertexShader: /* glsl */`
         uniform float uTime;
@@ -1966,10 +1983,10 @@ export class MeadowWorld {
           vFog = smoothstep(uFogNear, uFogFar, -mv.z);
         }`,
       fragmentShader: /* glsl */`
-        uniform vec3 uFogColor; varying vec3 vColor; varying float vFog; varying float vY;
+        uniform vec3 uFogColor; uniform vec3 uTint; varying vec3 vColor; varying float vFog; varying float vY;
         void main(){
-          vec3 base = vColor * mix(0.76, 1.16, smoothstep(0.0, 0.82, vY));
-          vec3 tip = vec3(0.86, 0.84, 0.5) * 0.62;
+          vec3 base = vColor * uTint * mix(0.76, 1.16, smoothstep(0.0, 0.82, vY));
+          vec3 tip = vec3(0.86, 0.84, 0.5) * uTint * 0.62;
           base = mix(base, tip, smoothstep(0.78, 1.0, vY) * 0.3);
           vec3 col = mix(base, uFogColor, vFog);
           gl_FragColor = vec4(col, 1.0);
@@ -2011,6 +2028,7 @@ export class MeadowWorld {
     this.scene.add(grass);
     this.grass = grass;
     this.grassMax = placed;
+    this.grassMat = grassMat;
   }
 
   _buildNooks() {
@@ -2180,6 +2198,7 @@ export class MeadowWorld {
     this.pollen = new THREE.Points(geo, mat);
     this.pollen.frustumCulled = false;
     this.scene.add(this.pollen);
+    this.pollenMat = mat;
 
     // Selection ring
     const ringGeo = new THREE.RingGeometry(0.78, 0.9, 48);
@@ -2340,6 +2359,48 @@ export class MeadowWorld {
       else mats.add(o.material);
     });
     mats.forEach((m) => { m.needsUpdate = true; });
+  }
+
+  /**
+   * Recolour the whole meadow for the current dimension: sky, clouds, fog,
+   * lights, terrain/foliage tints and water. Dimension 1 passes white tints,
+   * leaving the original sun-dappled palette untouched.
+   */
+  setDimensionTheme(theme) {
+    if (!theme) return;
+    this.currentDimensionTheme = theme;
+    const u = this.skyMat?.uniforms;
+    if (u) {
+      u.topColor.value.set(theme.skyTop);
+      u.midColor.value.set(theme.skyMid);
+      u.horizonColor.value.set(theme.skyHorizon);
+      u.sunColor.value.set(theme.skySun);
+      if (u.cloudShade) u.cloudShade.value.set(theme.cloudShade);
+      if (u.cloudLight) u.cloudLight.value.set(theme.cloudLight);
+    }
+    if (this.scene.fog) this.scene.fog.color.set(theme.fog);
+    if (this.hemi) {
+      this.hemi.color.set(theme.hemiSky);
+      this.hemi.groundColor.set(theme.hemiGround);
+    }
+    if (this.sun) this.sun.color.set(theme.sunLight);
+    if (this.fill) this.fill.color.set(theme.fillLight);
+    if (this.sunSprite) this.sunSprite.material.color.set(theme.sunSprite);
+    for (const cloud of this.clouds || []) cloud.material.color.set(theme.cloud);
+    if (this.terrainMat) this.terrainMat.color.set(theme.terrainTint);
+    if (this.treeMat) this.treeMat.color.set(theme.treeTint);
+    if (this.ropeMat) this.ropeMat.color.set(theme.ropeTint);
+    if (this.flowerMat) this.flowerMat.color.set(theme.flowerTint);
+    if (this.padMat) this.padMat.color.set(theme.padTint);
+    if (this.lotusMat) this.lotusMat.color.set(theme.lotusTint);
+    if (this.stoneMat) this.stoneMat.color.set(theme.stoneTint);
+    if (this.grassMat) {
+      this.grassMat.uniforms.uFogColor?.value.set(theme.fog);
+      this.grassMat.uniforms.uTint?.value.set(theme.grassTint);
+    }
+    if (this.waterMat?.uniforms?.uTint) this.waterMat.uniforms.uTint.value.set(theme.waterTint);
+    if (this.pollenMat) this.pollenMat.color.set(theme.pollen);
+    if (this.renderer) this.renderer.toneMappingExposure = theme.exposure ?? 1.06;
   }
 
   setGraphicsMode(mode) {

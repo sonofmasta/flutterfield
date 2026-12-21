@@ -6,7 +6,7 @@
 
 A cozy 3D critter-collecting game built with **Three.js** and vanilla JavaScript.
 
-Glide over a sun-dappled meadow, track down **40 real-life species** — 15 butterflies, 10 moths, plus 15 rare catchable bees, snails and dragonflies — pick up wiggly caterpillars and raise them through chrysalis/cocoon stages, spot hidden chrysalises tucked under trees and flowers, and say hello to snail, bee and dragonfly neighbours. Fill your **100-critter collection**, release extras to make room, feed your favourites, set one out beside you — and send your dock of five into gleeful side-by-side duels. Wild butterflies, moths, specials, caterpillars and hidden pupae keep regenerating, so the meadow never runs empty.
+Glide over a sun-dappled meadow, track down **40 real-life species** — 15 butterflies, 10 moths, plus 15 rare catchable bees, snails and dragonflies — pick up wiggly caterpillars and raise them through chrysalis/cocoon stages, spot hidden chrysalises tucked under trees and flowers, and say hello to snail, bee and dragonfly neighbours. Fill your **100-critter collection**, release extras to make room, feed your favourites (including **Golden Nectar** gifted by honeybees for bonus XP), set one out beside you — send your dock of five into gleeful side-by-side duels — and unlock **endless higher-level dimensions** as your critters grow. Wild butterflies, moths, specials, caterpillars and hidden pupae keep regenerating, so the meadow never runs empty.
 
 ## Run it
 
@@ -47,6 +47,12 @@ Flutterfield asks for your **keeper name** on the title screen. If it recognises
 
 New keepers choose one of three rare starter butterflies — **Monarch**, **Eastern Tiger Swallowtail** or **Blue Morpho** — to begin with at Lv. 9. Your starter joins the dock with full energy, ready to feed, set out or duel right away.
 
+### Endless dimensions
+
+The meadow begins in **Dimension 1 · Golden Meadow**. As soon as any owned critter reaches **Lv. 20**, **Dimension 2** unlocks. Reach **Lv. 40** in Dimension 2 to unlock Dimension 3, then Lv. 60 in Dimension 3, and so on forever — each dimension adds another **+20** to the unlock level.
+
+Every dimension has its own generated colour palette (sky, clouds, fog, lights, foliage, water and HUD accents) and wild critters **+20 levels** stronger than the previous one. Each dimension's level cap is **Lv. 20 × dimension number** (Lv. 20 in Dimension 1, Lv. 40 in Dimension 2, ...), so reaching the cap is what unlocks the next dimension. Caterpillars and hidden pupae remember the dimension where you found them and emerge at that dimension's level range. Open the **Dimension** button in the HUD to see your progress, preview locked dimensions and travel between unlocked ones; travelling respawns the meadow's wildlife at the new dimension's levels. Dimensions, unlocks and the current dimension are saved with the rest of your keeper's progress.
+
 | Action | Control |
 | --- | --- |
 | Glide around the meadow | `W` `A` `S` `D` or arrow keys |
@@ -65,15 +71,16 @@ New keepers choose one of three rare starter butterflies — **Monarch**, **East
 
 1. **Explore** — 22 wild butterflies and moths flutter, hover and perch around the meadow, 15 special bees, snails and dragonflies shimmer in flower drifts, grass and pond edges, and 5 wild caterpillars inch around flower drifts. Rarer species and specials live further out; the minimap shows adults as rarity-coloured dots, specials as diamond gems and caterpillars as lime inchworms. Removed wildlife and caught/escaped specials wander back in over time to keep the meadow stocked — fresh arrivals scale in away from you and never pop in behind a modal or duel.
 2. **Hidden pupae** — three wild chrysalises or cocoons hide at a time under leafy nooks, flower drifts or trees, marked by a soft golden glint. Press `E` to investigate: the already-pupated find goes straight to the Nursery and opens in **15–25 seconds**. Removed pupae respawn elsewhere after a short delay, and the prompt calls moths' finds cocoons.
-3. **Meadow friends & specials** — three garden snails, four honeybees and two dragonflies are friendly, non-collectable locals (no minimap markers or storage). Greet them with `E` for a tiny gift and a happy wiggle: snails share **+1 leaf** (40 s cooldown), bees share **+1 nectar** (35 s), and dragonflies bring **+1 nectar & +1 leaf** (30 s). The 15 **special** species (5 bees, 5 snails, 5 dragonflies, one per rarity) are catchable instead: approach them to open a wild encounter, catch them into your dock, or send them out as companions. They have no caterpillars — catch them in the wild and they respawn after a cooldown.
+3. **Meadow friends & specials** — three garden snails, four honeybees and two dragonflies are friendly, non-collectable locals (no minimap markers or storage). Greet them with `E` for a tiny gift and a happy wiggle: snails share **+1 leaf** (40 s cooldown), honeybees share **+1 Golden Nectar ✨** (35 s), and dragonflies bring **+1 nectar & +1 leaf** (30 s). The 15 **special** species (5 bees, 5 snails, 5 dragonflies, one per rarity) are catchable instead: approach them to open a wild encounter, catch them into your dock, or send them out as companions. They have no caterpillars — catch them in the wild and they respawn after a cooldown.
 4. **Catch & release** — each species/rarity has a base catch chance. A failed swing lets it flutter away, and a replacement wanders in later. Your adult collection (dock + Aviary) is capped at **100**; at 100/100 catches and duels pause on a friendly "Aviary full" notice (the wild critter stays put and calmed). **Release** unwanted adults from an Aviary card or dock popover to free a slot.
 5. **Send out & duel** — instead of catching, choose **Send Out** and pick a docked critter. Duels are a 2D side-by-side theatre with four moves, stat stages, critical hits, healing, commentary and a results card. Dueling costs 15 energy; winning earns nectar, XP and calms the wild critter, adding up to **+34%** to its catch chance. Rarer species have bigger stat multipliers (Common ×1.00 → Legendary ×2.15) and rare+ critters sparkle in both 3D and 2D.
-6. **Feed your dock** — nectar (5 per feed) restores 30 energy, grants 16 XP and +5 bond; feeding can trigger a level-up. Critters under 15 energy can't duel until fed.
+6. **Feed your dock** — nectar (5 per feed) restores 30 energy, grants 16 XP and +5 bond; feeding can trigger a level-up. Critters under 15 energy can't duel until fed. **Golden Nectar ✨** is a special nectar gifted by honeybees: feeding a drop to any critter grants **+60 XP** and **+2 bond** — it needs no regular nectar, works even at full energy, and is blocked at the dimension's level cap.
 7. **Caterpillar nursery** — press `E` near a caterpillar to pick it up and store it in the **Nursery**. Feed it leaves (2 leaves per meal, **3 meals** to pupate). Butterflies form a jade chrysalis; moths spin a silk cocoon. About **45 seconds** later it opens on its own into an adult of that species at a **random level** for its rarity, joining your dock (or aviary if the dock is full). Found hidden pupae arrive already pupated and are tagged **Found hidden**. At 100/100 a ready pupa waits safely ("Make room") and hatches as soon as you release someone. Leaves regrow by 1 every **8 seconds** up to 36, even while you're away. Every species has its own caterpillar recipe and host-plant note in the Field Guide.
 8. **Dock of five & Aviary** — caught/raised adults fill empty dock slots, then overflow to the Aviary. Swap them freely, feed them, **Release** them, or **Set Out** one as a 3D companion that flutters beside you (releasing a companion clears it).
 9. **Field Guide** — tracks seen/caught counts across all 40 species; discovering a species via its caterpillar, hidden pupa or wild special encounter reveals its adult card too.
+10. **Endless dimensions** — feed, duel and raise critters to level up. Hitting Lv. 20 unlocks Dimension 2, Lv. 40 in Dimension 2 unlocks Dimension 3, and every subsequent dimension adds another +20. Each dimension recolours the whole meadow and raises wild critter levels by +20; travel any time from the HUD **Dimension** button.
 
-Progress (collection, dock, companion, nursery, leaves, nectar, field guide, stats including released/hidden finds/friends greeted, sound, graphics mode) is saved automatically in `localStorage` under your keeper name. Reset from **? → Reset meadow progress** (click twice to confirm) erases only that keeper's save, so the next visit with that name starts fresh and can pick a new starter butterfly.
+Progress (collection, dock, companion, nursery, leaves, nectar, Golden Nectar, field guide, current and unlocked dimensions, stats including released/hidden finds/friends greeted, sound, graphics mode) is saved automatically in `localStorage` under your keeper name. Reset from **? → Reset meadow progress** (click twice to confirm) erases only that keeper's save, so the next visit with that name starts fresh and can pick a new starter butterfly.
 
 ## The cast
 
@@ -128,7 +135,8 @@ src/models.generated.js  auto-generated quantised mesh data (do not edit by hand
 src/art.js            procedural wing painter + caterpillar/chrysalis art (3D textures & 2D portraits)
 src/battle.js         2D duel theatre: canvas stage, animations, particles, turn logic, overlays
 src/data.js           species, rarities, moves, caterpillar recipes, stat/damage formulas, quips
-src/state.js          save/load, 100-critter collection, release, dock, nursery, hidden finds, leaves, emergence, feeding, rewards
+src/dimensions.js     endless dimension thresholds, level caps and generated colour palettes
+src/state.js          save/load, 100-critter collection, release, dock, nursery, hidden finds, leaves, emergence, feeding, rewards, dimension unlocks
 src/audio.js          tiny Web Audio synthesised sound effects
 src/style.css         UI styling, rarity themes, animations, responsive layout
 tools/blender/build_critters.py  Blender 5.3 critter mesh builder/exporter

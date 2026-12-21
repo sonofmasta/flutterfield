@@ -8,17 +8,23 @@ import { MeadowWorld, POND, BOUNDS_RADIUS } from './scene.js';
 import {
   SPECIES, SPECIES_BY_ID, SPECIES_BY_RARITY, SPECIES_BY_KIND, TOTAL_SPECIES, KIND_LABEL,
   RARITIES, RARITY_ORDER, STAT_LABELS, STARTER_SPECIES, STARTER_LEVEL,
-  createWild, rollRarity, getStats, getSpecies, getRarity, catchChance, uid, pick, randInt,
+  createWild, rollRarity, getStats, getSpecies, getRarity, catchChance, uid, pick, randInt, wildLevelRange,
 } from './data.js';
 import {
+  DIMENSION_LEVEL_STEP, clampDimension, dimensionIcon, dimensionLevelCap,
+  dimensionName, dimensionTheme, unlockLevelForDimension,
+} from './dimensions.js';
+import {
   state, playerName, bus, DOCK_MAX, COLLECTION_MAX, FEED_COST, FEED_ENERGY, FEED_XP, FEED_BOND, BATTLE_ENERGY,
+  GOLDEN_NECTAR_XP, GOLDEN_NECTAR_BOND,
   FEEDS_TO_PUPATE, CHRYSALIS_MS, FEED_LEAVES_COST, LEAVES_CAP, LEAVES_REGEN_MS, GRAPHICS_MODES, PLAYER_NAME_MAX,
   getDock, getReserve, getCompanion, getButterfly, markSeen, addCaught, addWildCaterpillar,
   addFoundChrysalis, releaseButterfly, giftFromFriend,
-  feedButterfly, feedCaterpillar, regenLeaves, processEmergence, getNurseryItem, nurseryCounts,
+  feedButterfly, feedGoldenNectar, feedCaterpillar, regenLeaves, processEmergence, getNurseryItem, nurseryCounts,
   toggleDock, toggleCompanion, spendBattleEnergy, discoveredCount, seenCount, resetGame, setSound,
   setGraphicsMode, xpInfo, canChooseStarter, grantStarterButterfly,
   loadLastPlayer, lookupPlayer, selectPlayer, cleanPlayerName,
+  travelToDimension, highestOwnedLevel,
 } from './state.js';
 import {
   renderPortrait, renderCaterpillarPortrait, renderChrysalisPortrait, PortraitLoop, raritySparkleCss,
@@ -67,6 +73,8 @@ let tickerHandle = null;
 let selectedStarterId = STARTER_SPECIES[0]?.id || null;
 let starterNeeded = true;
 let playerPreview = { ok: false, name: '', exists: false, migrated: false, needsStarter: true };
+let dimensionAlert = false;
+let lastCapToastAt = 0;
 const els = {};
 
 // ===========================================================================
@@ -83,6 +91,7 @@ function init() {
     startScreen: $('#start-screen'), soundOn: $('#sound-on-icon'), soundOff: $('#sound-off-icon'),
     starterPicker: $('#starter-picker'), playerForm: $('#player-form'),
     playerName: $('#player-name'), playerStatus: $('#player-status'),
+    dimensionBtn: $('#dimension-btn'), dimensionIcon: $('#dimension-icon'), dimensionLabel: $('#dimension-label'),
   });
   if (els.playerName) {
     els.playerName.maxLength = PLAYER_NAME_MAX;
@@ -105,6 +114,7 @@ function init() {
   world.start();
   world.setAttract(true);
   world.setInputEnabled(false);
+  applyDimensionTheme();
   if (getCompanion()) world.setCompanion(getCompanion());
 
   spawnInitialWilds();
@@ -122,6 +132,8 @@ function init() {
     window.__ff = {
       world, openEncounter, openAviary, openHelp, showToast, pickupCaterpillar, onTickerTick,
       collectHiddenPupa, greetFriend, releaseButterfly, noteWildRemoved, noteCaterpillarRemoved, notePupaRemoved, manageWildlife,
+      openDimensions, renderDimensions, applyDimensionTheme, resetWildPopulation, travelToDimension,
+      get dimensionAlert() { return dimensionAlert; },
       get state() { return state; }, get modal() { return activeModal; }, get battle() { return activeBattle; },
       get emergenceQueue() { return emergenceQueue; }, flushEmergenceCelebrations,
       get respawnInfo() { return { nextWildSpawnAt, nextCatSpawnAt, nextPupaSpawnAt }; },
@@ -155,14 +167,14 @@ function spawnInitialWilds() {
     { sp: 'kaiser-i-hind', preferPond: true }, { sp: 'queen-alexandra' }, { sp: 'atlas-moth', preferPond: true }, { sp: 'white-witch' },
   ];
   for (const item of plan) {
-    const wild = createWild(item.sp);
+    const wild = createWild(item.sp, { dimension: state.dimension });
     world.spawnWild(wild, { preferPond: item.preferPond });
   }
 }
 
 function createWildCaterpillar(speciesId) {
   const sp = SPECIES_BY_ID[speciesId];
-  return { id: uid('c'), speciesId: sp.id, rarity: sp.rarity, seed: randInt(1, 9999999) };
+  return { id: uid('c'), speciesId: sp.id, rarity: sp.rarity, seed: randInt(1, 9999999), dimension: state.dimension };
 }
 
 function spawnInitialCaterpillars() {
@@ -176,7 +188,7 @@ function spawnInitialCaterpillars() {
 // ---- hidden chrysalises -----------------------------------------------------
 function createHiddenPupa(speciesId) {
   const sp = SPECIES_BY_ID[speciesId];
-  return { id: uid('p'), speciesId: sp.id, rarity: sp.rarity, seed: randInt(1, 9999999) };
+  return { id: uid('p'), speciesId: sp.id, rarity: sp.rarity, seed: randInt(1, 9999999), dimension: state.dimension };
 }
 
 function spawnInitialPupae() {
@@ -245,7 +257,7 @@ function manageWildlife(now = performance.now()) {
     if (!Number.isFinite(nextWildSpawnAt) || nextWildSpawnAt < now - 6000) nextWildSpawnAt = now + 1000;
     if (now >= nextWildSpawnAt) {
       const sp = pick(speciesOfRarity(rollRarity()));
-      world.spawnWild(createWild(sp.id), { fresh: true, awayFrom: { ...away, minDist: 11 } });
+      world.spawnWild(createWild(sp.id, { dimension: state.dimension }), { fresh: true, awayFrom: { ...away, minDist: 11 } });
       nextWildSpawnAt = now + 1400 + Math.random() * 2100;
     }
   }
@@ -313,8 +325,30 @@ function updateSoundUI() {
   $('#sound-btn').title = state.sound ? 'Sound on — click to mute' : 'Sound off — click to unmute';
 }
 
+function applyDimensionTheme() {
+  const dim = clampDimension(state.dimension || 1);
+  const theme = dimensionTheme(dim);
+  world?.setDimensionTheme?.(theme);
+  const root = document.documentElement;
+  root.style.setProperty('--dim-accent', theme.accent);
+  root.style.setProperty('--dim-accent-deep', theme.accentDeep);
+  root.style.setProperty('--dim-accent-soft', theme.accentSoft);
+  root.style.setProperty('--dim-accent-glow', theme.accentGlow);
+  root.style.setProperty('--dim-brand-a', theme.brandA);
+  root.style.setProperty('--dim-brand-b', theme.brandB);
+  root.style.setProperty('--dim-vignette', theme.vignette);
+  root.style.setProperty('--dim-vignette-edge', theme.vignetteEdge);
+  if (document.body) document.body.dataset.dimension = String(dim);
+}
+
 function updateHUD() {
   $('#nectar-count').textContent = state.nectar;
+  const goldenEl = $('#golden-nectar-count');
+  if (goldenEl) goldenEl.textContent = state.goldenNectar;
+  const nectarPill = $('#nectar-pill');
+  if (nectarPill) {
+    nectarPill.title = `Nectar ${state.nectar} — earned in encounters and duels, spent feeding butterflies. Golden Nectar ${state.goldenNectar} — honeybees gift it; feed it to a critter for +${GOLDEN_NECTAR_XP} XP.`;
+  }
   $('#caught-count').textContent = state.collection.length;
   const capEl = $('#collection-cap');
   if (capEl) capEl.textContent = ` / ${COLLECTION_MAX}`;
@@ -329,6 +363,17 @@ function updateHUD() {
     $('#nursery-count').textContent = nc.total;
     nBtn.title = `Open the nursery — ${nc.caterpillars} caterpillars, ${nc.chrysalises} chrysalises/cocoons, ${state.leaves} leaves`;
     nBtn.classList.toggle('has-chrysalis', nc.chrysalises > 0);
+  }
+  const dim = clampDimension(state.dimension || 1);
+  const dimTheme = dimensionTheme(dim);
+  if (els.dimensionLabel) els.dimensionLabel.textContent = String(dim);
+  if (els.dimensionIcon) els.dimensionIcon.textContent = dimTheme.icon;
+  if (els.dimensionBtn) {
+    const [lo] = wildLevelRange('common', dim);
+    const [, hi] = wildLevelRange('legendary', dim);
+    els.dimensionBtn.title = `Dimension ${dim} — ${dimTheme.name} · wild critters Lv. ${lo}–${hi} · level cap Lv. ${dimensionLevelCap(dim)}. ${state.unlockedDimension > 1 ? `${state.unlockedDimension} dimensions unlocked — click to travel.` : `Reach Lv. ${DIMENSION_LEVEL_STEP} to unlock Dimension 2.`}`;
+    els.dimensionBtn.classList.toggle('is-new', dimensionAlert);
+    els.dimensionBtn.setAttribute('aria-label', `Dimension ${dim}: ${dimTheme.name}. Open dimensions`);
   }
   updateSoundUI();
   updateDockOffset();
@@ -443,6 +488,16 @@ function renderPopover() {
   const full = bf.energy >= 100;
   const noNectar = state.nectar < FEED_COST;
   const feedDisabled = full || noNectar;
+  const levelCap = dimensionLevelCap(state.dimension);
+  const atCap = bf.level >= levelCap;
+  const goldenCount = state.goldenNectar;
+  const goldenDisabled = goldenCount <= 0 || atCap;
+  const goldenTitle = atCap
+    ? `At the Dimension ${state.dimension} level cap (Lv. ${levelCap}) — travel onward to keep levelling`
+    : goldenCount <= 0
+      ? 'No Golden Nectar — greet honeybees in the meadow to collect some'
+      : `Grants +${GOLDEN_NECTAR_XP} XP and +${GOLDEN_NECTAR_BOND} bond — no regular nectar or energy needed`;
+  const goldenLabel = `✨ Golden Nectar <span style="opacity:.65">· ${goldenCount} left</span>`;
   const feedLabel = full ? 'Full of nectar' : `🍯 Feed Nectar <span style="opacity:.65">· ${FEED_COST}</span>`;
   const feedTitle = full ? 'Already full of energy' : noNectar ? 'Not enough nectar — win a duel or catch a wild critter first' : 'Restores 30 energy, +16 XP and +5 bond';
   const setOutIcon = sp.kind === 'snail' ? '🐌' : sp.kind === 'dragonfly' ? '🪰' : sp.kind === 'bee' ? '🐝' : '🦋';
@@ -477,13 +532,23 @@ function renderPopover() {
     </div>
     <div class="pop-actions">
       <button class="btn btn-gold btn-feed" type="button" data-pop-action="feed" ${feedDisabled ? 'disabled' : ''} title="${feedTitle}">${feedLabel}</button>
+      <button class="btn btn-golden pop-golden" type="button" data-pop-action="golden-feed" ${goldenDisabled ? 'disabled' : ''} title="${goldenTitle}">${goldenLabel}</button>
       <button class="btn btn-primary" type="button" data-pop-action="companion">${isOut ? '🏡 Call Back' : `${setOutIcon} Set Out`}</button>
       <button class="btn btn-ghost" type="button" data-pop-action="dock">To Aviary</button>
       <button class="btn btn-release pop-release" type="button" data-pop-action="release" title="Set ${sp.name} free to make room in the 100-critter collection">🕊️ Release</button>
     </div>
-    <p class="pop-note">${isOut ? besideLine : `Dueling costs ${BATTLE_ENERGY} energy. Feed with nectar to restore ${FEED_ENERGY} energy, +${FEED_XP} XP and +${FEED_BOND} bond.`} Collection ${state.collection.length}/${COLLECTION_MAX}.</p>`;
+    <p class="pop-note">${atCap ? `Level cap for Dimension ${state.dimension} is Lv. ${levelCap} — travel to Dimension ${state.dimension + 1} to keep levelling. ` : ''}${isOut ? besideLine : `Dueling costs ${BATTLE_ENERGY} energy. Feed with nectar to restore ${FEED_ENERGY} energy, +${FEED_XP} XP and +${FEED_BOND} bond.`} Golden Nectar from honeybees grants +${GOLDEN_NECTAR_XP} XP. Collection ${state.collection.length}/${COLLECTION_MAX}.</p>`;
   const c = $('#pop-canvas', els.popover);
   if (c) renderPortrait(c, bf, { fill: 0.92, offsetY: -2, sparkles: rarity.sparkle > 0 ? rarity.sparkle * 4 : 0, time: 1.15 });
+}
+
+function notifyLevelCap(sp) {
+  const now = performance.now();
+  if (now - lastCapToastAt < 4500) return;
+  lastCapToastAt = now;
+  const dim = state.dimension;
+  const cap = dimensionLevelCap(dim);
+  showToast(`${sp.name} is at the Dimension ${dim} level cap (Lv. ${cap}). Travel to Dimension ${dim + 1} to keep levelling!`, 'warn', '🌌');
 }
 
 function handlePopAction(action, id, btn = null) {
@@ -524,9 +589,30 @@ function handlePopAction(action, id, btn = null) {
     if (res.levelUps > 0) {
       sfx.levelUp();
       showToast(`Level up! ${sp.name} reached Lv. ${res.newLevel}.`, 'gold', '✨');
+    } else if (res.atCap) {
+      notifyLevelCap(sp);
     }
     const bar = $('.bar-fill.energy', els.popover);
     bar?.parentElement?.classList.add('pop-feed-flash');
+    return;
+  }
+  if (action === 'golden-feed') {
+    const res = feedGoldenNectar(id);
+    if (!res.ok) {
+      if (res.reason === 'none') showToast('No Golden Nectar! Greet honeybees in the meadow to collect some.', 'warn', '✨');
+      else if (res.reason === 'cap') notifyLevelCap(sp);
+      return;
+    }
+    sfx.feed();
+    showToast(`Golden Nectar: +${res.xpGain} XP · +${res.bondGain} bond`, 'good', '✨');
+    if (res.levelUps > 0) {
+      sfx.levelUp();
+      showToast(`Level up! ${sp.name} reached Lv. ${res.newLevel}.`, 'gold', '✨');
+    } else if (res.atCap) {
+      notifyLevelCap(sp);
+    }
+    const xpBar = $('.bar-fill.xp', els.popover);
+    xpBar?.parentElement?.classList.add('pop-feed-flash');
     return;
   }
   if (action === 'companion') {
@@ -666,16 +752,19 @@ function pickupCaterpillar(catId) {
 function showCaterpillarResult(item) {
   const sp = SPECIES_BY_ID[item.speciesId], rarity = RARITIES[sp.rarity];
   const pupa = sp.kind === 'moth' ? 'cocoon' : 'chrysalis';
+  const itemDim = clampDimension(item.dimension ?? 1);
+  const [lo, hi] = wildLevelRange(sp.rarity, itemDim);
   els.modalRoot.innerHTML = `
     <div class="modal-backdrop" data-backdrop>
       <div class="modal result-modal rarity-${sp.rarity}" role="dialog" aria-modal="true" aria-label="Caterpillar collected">
         <div class="result-badge">🐛 Caterpillar collected</div>
         <canvas class="result-portrait cat-result" id="cat-result-portrait"></canvas>
         <h2>${sp.name} caterpillar</h2>
-        <p>A wiggly little ${sp.name} caterpillar! It's munching on <b>${sp.host}</b>. Take it to the Nursery and feed it leaves — after ${FEEDS_TO_PUPATE} meals it will form a ${pupa}, then emerge on its own as a ${sp.kind} at a random level.</p>
+        <p>A wiggly little ${sp.name} caterpillar! It's munching on <b>${sp.host}</b>. Take it to the Nursery and feed it leaves — after ${FEEDS_TO_PUPATE} meals it will form a ${pupa}, then emerge on its own as a ${sp.kind} at a random level (Lv. ${lo}–${hi} in Dimension ${itemDim}).</p>
         <div class="result-chips">
           <span class="result-chip">${rarity.name}</span>
           <span class="result-chip">Adult form<b>${KIND_LABEL[sp.kind]}</b></span>
+          <span class="result-chip">Emerges at<b>Lv. ${lo}–${hi}</b></span>
           <span class="result-chip">Host plant<b>${sp.host}</b></span>
           <span class="result-chip">Meals to pupate<b>${FEEDS_TO_PUPATE}</b></span>
         </div>
@@ -728,6 +817,8 @@ function showPupaResult(item, spotType) {
   const secs = Math.max(1, Math.ceil((item.readyAt - Date.now()) / 1000));
   const full = state.collection.length >= COLLECTION_MAX;
   const spotLabel = { plant: 'a leafy nook', flower: 'a flower drift', tree: 'a tree' }[spotType] || 'a plant';
+  const itemDim = clampDimension(item.dimension ?? 1);
+  const [lo, hi] = wildLevelRange(sp.rarity, itemDim);
   els.modalRoot.innerHTML = `
     <div class="modal-backdrop" data-backdrop>
       <div class="modal result-modal rarity-${sp.rarity}" role="dialog" aria-modal="true" aria-label="Hidden chrysalis found">
@@ -740,7 +831,7 @@ function showPupaResult(item, spotType) {
         <div class="result-chips">
           <span class="result-chip">${sp.kind === 'moth' ? 'Moth cocoon' : 'Butterfly chrysalis'}</span>
           <span class="result-chip">${rarity.name}</span>
-          <span class="result-chip">Emerges at<b>Lv. ${rarity.levels[0]}–${rarity.levels[1]}</b></span>
+          <span class="result-chip">Emerges at<b>Lv. ${lo}–${hi}</b></span>
           <span class="result-chip">Host plant<b>${sp.host}</b></span>
         </div>
         <div class="result-actions">
@@ -783,9 +874,10 @@ function greetFriend(friendId) {
   const bits = [];
   if (gift.given.nectar) bits.push(`+${gift.given.nectar} nectar`);
   if (gift.given.leaves) bits.push(`+${gift.given.leaves} ${gift.given.leaves === 1 ? 'leaf' : 'leaves'}`);
+  if (gift.given.goldenNectar) bits.push(`+${gift.given.goldenNectar} Golden Nectar ✨`);
   sfx.greet(f.kind);
   let line;
-  if (f.kind === 'bee') line = bits.length ? `The honeybee shares a drop of honeydew! ${bits.join(' · ')}` : 'The honeybee buzzes a happy thank-you!';
+  if (f.kind === 'bee') line = bits.length ? `The honeybee shares a drop of golden nectar! ${bits.join(' · ')}` : 'The honeybee buzzes a happy thank-you!';
   else if (f.kind === 'snail') line = bits.length ? `The snail nudges a fresh leaf your way! ${bits.join(' · ')}` : 'The snail wiggles its eyestalks happily!';
   else line = bits.length ? `The dragonfly zips a joyful loop and leaves a gift! ${bits.join(' · ')}` : 'The dragonfly zips a joyful loop around you!';
   showToast(line, 'good', meta.emoji);
@@ -918,7 +1010,7 @@ function renderEncounter() {
           </div>
         </div>
         <div class="encounter-info">
-          <div class="eyebrow">A wild ${KIND_LABEL[sp.kind].toLowerCase()} appears · ${rarity.name}</div>
+          <div class="eyebrow">A wild ${KIND_LABEL[sp.kind].toLowerCase()} appears · ${rarity.name}${(wild.dimension || state.dimension) > 1 ? ` · Dimension ${wild.dimension || state.dimension}` : ''}</div>
           <h2>${sp.name}<span class="latin">${sp.latin}</span></h2>
           <p class="desc">${sp.desc}</p>
           <div class="fact-line"><span class="fact-star">✦</span><span>${sp.fact}</span></div>
@@ -1192,6 +1284,105 @@ function closeModal(silent = false) {
   if (!silent) setTimeout(flushEmergenceCelebrations, 320);
 }
 
+// ===========================================================================
+// Endless dimensions
+// ===========================================================================
+function openDimensions() {
+  if (!started || activeModal || activeBattle) return;
+  closePopover(true);
+  hidePrompt();
+  world.setInputEnabled(false);
+  world.pause();
+  sfx.open();
+  dimensionAlert = false;
+  activeModal = { type: 'dimensions', loop: null };
+  renderDimensions();
+}
+
+function dimensionCardHTML(dim) {
+  const theme = dimensionTheme(dim);
+  const unlocked = dim <= state.unlockedDimension;
+  const isCurrent = dim === state.dimension;
+  const cap = dimensionLevelCap(dim);
+  const [lo] = wildLevelRange('common', dim);
+  const [, hi] = wildLevelRange('legendary', dim);
+  const unlockLv = unlockLevelForDimension(dim);
+  const highest = highestOwnedLevel();
+  const progress = unlocked ? 100 : Math.min(100, Math.round((highest / Math.max(1, unlockLv)) * 100));
+  let action;
+  if (isCurrent) action = '<span class="dimension-here">You are here</span>';
+  else if (unlocked) action = `<button class="btn btn-primary dimension-travel" type="button" data-travel="${dim}">Travel</button>`;
+  else action = `<span class="dimension-lock">🔒 Reach Lv. ${unlockLv} in Dimension ${dim - 1}</span>`;
+  return `<article class="dimension-card${isCurrent ? ' current' : ''}${unlocked ? '' : ' locked'}" style="--card-accent:${theme.accent};--card-deep:${theme.accentDeep};--card-soft:${theme.accentSoft};--card-glow:${theme.accentGlow};--card-swatch:${theme.swatch}">
+    <div class="dimension-swatch" aria-hidden="true"><span>${theme.icon}</span></div>
+    <div class="dimension-info">
+      <div class="dimension-eyebrow">Dimension ${dim}${unlocked ? '' : ' · Locked'}</div>
+      <h3>${theme.name}</h3>
+      <p>${theme.blurb}</p>
+      <div class="dimension-meta">
+        <span class="dim-chip">Wild Lv. ${lo}–${hi}</span>
+        <span class="dim-chip">Level cap Lv. ${cap}</span>
+      </div>
+      ${unlocked ? '' : `<div class="dimension-progress"><div class="bar-track"><div class="bar-fill xp" style="width:${progress}%"></div></div><small>Highest critter Lv. ${highest} / ${unlockLv}</small></div>`}
+    </div>
+    <div class="dimension-action">${action}</div>
+  </article>`;
+}
+
+function renderDimensions() {
+  if (!activeModal || activeModal.type !== 'dimensions') return;
+  const dim = clampDimension(state.dimension);
+  const theme = dimensionTheme(dim);
+  const cap = dimensionLevelCap(dim);
+  const highest = highestOwnedLevel();
+  const nextDim = state.unlockedDimension + 1;
+  const nextUnlockLv = unlockLevelForDimension(nextDim);
+  const nextPct = Math.min(100, Math.round((highest / Math.max(1, nextUnlockLv)) * 100));
+  const dims = [];
+  for (let d = 1; d <= state.unlockedDimension; d += 1) dims.push(d);
+  dims.push(nextDim);
+  els.modalRoot.innerHTML = `
+    <div class="modal-backdrop" data-backdrop>
+      <div class="modal dimension-modal" role="dialog" aria-modal="true" aria-label="Dimensions">
+        <button class="modal-close" type="button" aria-label="Close dimensions" data-close-modal>×</button>
+        <div class="dimension-head">
+          <div class="eyebrow">Endless meadow</div>
+          <h2>Dimensions</h2>
+          <p>You are exploring <b>Dimension ${dim} · ${theme.name}</b>. Each new dimension has its own colour palette and wild critters <b>+${DIMENSION_LEVEL_STEP} levels</b> higher. Reaching a dimension's level cap unlocks the next one — forever.</p>
+          <div class="dimension-summary">
+            <span class="summary-pill">${theme.icon} Current <strong>Dimension ${dim}</strong></span>
+            <span class="summary-pill">🌌 Unlocked <strong>${state.unlockedDimension}</strong></span>
+            <span class="summary-pill">🏅 Highest critter <strong>Lv. ${highest}</strong></span>
+          </div>
+          <div class="dimension-next">
+            <div class="dimension-next-row"><span>Next unlock: <b>Dimension ${nextDim} · ${dimensionName(nextDim)}</b></span><span>Reach Lv. ${nextUnlockLv} in Dimension ${nextDim - 1}</span></div>
+            <div class="bar-track"><div class="bar-fill xp" style="width:${nextPct}%"></div></div>
+          </div>
+        </div>
+        <div class="dimension-list">${dims.map((d) => dimensionCardHTML(d)).join('')}</div>
+        <div class="dimension-foot">Your level cap here is <b>Lv. ${cap}</b>. Feed, duel and raise caterpillars to level up — then travel onward.</div>
+      </div>
+    </div>`;
+  const backdrop = $('[data-backdrop]', els.modalRoot);
+  backdrop.addEventListener('click', (e) => { if (e.target === backdrop) closeModal(); });
+  $$('[data-close-modal]', backdrop).forEach((b) => b.addEventListener('click', () => { sfx.click(); closeModal(); }));
+  $$('[data-travel]', backdrop).forEach((b) => b.addEventListener('click', () => {
+    const target = Number(b.dataset.travel);
+    const res = travelToDimension(target);
+    if (!res.ok) { sfx.click(); return; }
+    sfx.unlock();
+    applyDimensionTheme();
+    resetWildPopulation();
+    closeModal(true);
+    updateHUD();
+    renderDock();
+    const th = dimensionTheme(target);
+    const [lo] = wildLevelRange('common', target);
+    const [, hi] = wildLevelRange('legendary', target);
+    showToast(`Entered Dimension ${target} — ${th.name}! Wild critters are Lv. ${lo}–${hi}.`, 'gold', th.icon);
+  }));
+}
+
 function openAviary(tab = 'aviary') {
   if (activeModal || activeBattle || !started) return;
   closePopover(true);
@@ -1207,7 +1398,15 @@ function buildAviaryCard(bf, inDock, isOut) {
   const sp = getSpecies(bf), rarity = getRarity(bf), stats = getStats(bf), xp = xpInfo(bf);
   const full = bf.energy >= 100, noNectar = state.nectar < FEED_COST;
   const feedDisabled = full || noNectar;
+  const levelCap = dimensionLevelCap(state.dimension);
+  const atCap = bf.level >= levelCap;
   const feedTitle = full ? 'Already full of energy' : noNectar ? 'Not enough nectar' : 'Restores 30 energy, +16 XP and +5 bond';
+  const goldenDisabled = state.goldenNectar <= 0 || atCap;
+  const goldenTitle = atCap
+    ? `At the Dimension ${state.dimension} level cap (Lv. ${levelCap}) — travel onward to keep levelling`
+    : state.goldenNectar <= 0
+      ? 'No Golden Nectar — greet honeybees in the meadow to collect some'
+      : `Grants +${GOLDEN_NECTAR_XP} XP and +${GOLDEN_NECTAR_BOND} bond`;
   let dockBtn;
   if (inDock) dockBtn = `<button class="btn btn-ghost" type="button" data-avi-action="dock" data-id="${bf.id}">To Aviary</button>`;
   else dockBtn = `<button class="btn btn-secondary" type="button" data-avi-action="dock" data-id="${bf.id}" ${state.dock.length >= DOCK_MAX ? 'disabled title="Your dock is full"' : ''}>${state.dock.length >= DOCK_MAX ? 'Dock full' : 'Move to Dock'}</button>`;
@@ -1231,11 +1430,13 @@ function buildAviaryCard(bf, inDock, isOut) {
       <div class="pop-bar-row"><span class="pop-bar-label">✦ XP</span><div class="bar-track"><div class="bar-fill xp" style="width:${xp.pct}%"></div></div><span class="pop-bar-val">${xp.xp} / ${xp.need}</span></div>
       <div class="pop-bar-row"><span class="pop-bar-label"><span class="pop-heart">♥</span> Bond</span><div class="bar-track"><div class="bar-fill bond" style="width:${bf.bond}%"></div></div><span class="pop-bar-val">${bf.bond} / 100</span></div>
     </div>
+    ${atCap ? `<div class="avi-cap-note">🌌 Level cap for Dimension ${state.dimension} · Lv. ${levelCap} — travel onward to keep levelling.</div>` : ''}
     <div class="guide-meta-row">
       <span class="mini-stat">Vigor ${stats.hp}</span><span class="mini-stat">Attack ${stats.atk}</span><span class="mini-stat">Guard ${stats.def}</span><span class="mini-stat">Swift ${stats.spd}</span>
     </div>
     <div class="avi-actions">
       <button class="btn btn-gold" type="button" data-avi-action="feed" data-id="${bf.id}" ${feedDisabled ? 'disabled' : ''} title="${feedTitle}">🍯 ${full ? 'Full' : `Feed · ${FEED_COST}`}</button>
+      <button class="btn btn-golden" type="button" data-avi-action="golden-feed" data-id="${bf.id}" ${goldenDisabled ? 'disabled' : ''} title="${goldenTitle}">✨ Golden · ${state.goldenNectar}</button>
       ${inDock ? `<button class="btn btn-secondary" type="button" data-avi-action="companion" data-id="${bf.id}">${isOut ? 'Call Back' : 'Set Out'}</button>` : ''}
       ${dockBtn}
       <button class="btn btn-release" type="button" data-avi-action="release" data-id="${bf.id}" title="Set ${sp.name} free to make room in the ${COLLECTION_MAX}-critter collection">Release</button>
@@ -1298,13 +1499,15 @@ function buildNurseryCard(item) {
   const canFeed = state.leaves >= FEED_LEAVES_COST;
   const atCap = state.collection.length >= COLLECTION_MAX;
   const remaining = Math.max(0, FEEDS_TO_PUPATE - item.feeds);
+  const itemDim = clampDimension(item.dimension ?? 1);
+  const [lo, hi] = wildLevelRange(sp.rarity, itemDim);
   const bottom = isChrys
     ? `<div class="nursery-progress">
          <span class="np-label">${sp.kind === 'moth' ? 'Cocoon' : 'Chrysalis'}</span>
          <div class="bar-track"><div class="bar-fill xp" style="width:100%"></div></div>
          <b class="np-count" data-countdown="${item.id}">…</b>
        </div>
-       <div class="nursery-actions"><span class="nursery-emerging">✨ Emerging as a ${KIND_LABEL[sp.kind].toLowerCase()} · random Lv. ${rarity.levels[0]}–${rarity.levels[1]}</span></div>
+       <div class="nursery-actions"><span class="nursery-emerging">✨ Emerging as a ${KIND_LABEL[sp.kind].toLowerCase()} · Lv. ${lo}–${hi}${itemDim > 1 ? ` · Dim. ${itemDim}` : ''}</span></div>
        <p class="nursery-note">${atCap ? `Collection full (${COLLECTION_MAX}/${COLLECTION_MAX}) — release a critter from the Aviary and this ${pupa} will open right away.` : 'It will open on its own — feel free to keep exploring while it pupates.'}</p>`
     : `<div class="nursery-progress">
          <span class="np-label">Munch progress</span>
@@ -1412,6 +1615,7 @@ function renderAviary(preserveScroll = false) {
             <span class="summary-pill${state.collection.length >= COLLECTION_MAX ? ' is-full' : ''}">🦋 Collection <strong>${state.collection.length}/${COLLECTION_MAX}</strong></span>
             <span class="summary-pill">📖 Species <strong>${discoveredCount()}/${TOTAL_SPECIES}</strong></span>
             <span class="summary-pill">🍯 Nectar <strong>${state.nectar}</strong></span>
+            <span class="summary-pill">✨ Golden <strong>${state.goldenNectar}</strong></span>
             <span class="summary-pill">🍃 Leaves <strong>${state.leaves}</strong></span>
           </div>
         </header>
@@ -1509,6 +1713,18 @@ function renderAviary(preserveScroll = false) {
       sfx.feed();
       showToast(`${sp.name}: +${res.energyGained} energy · +${res.xpGain} XP · +${FEED_BOND_DISPLAY} bond`, 'good', '🍯');
       if (res.levelUps > 0) { sfx.levelUp(); showToast(`Level up! ${sp.name} reached Lv. ${res.newLevel}.`, 'gold', '✨'); }
+      else if (res.atCap) notifyLevelCap(sp);
+    } else if (action === 'golden-feed') {
+      const res = feedGoldenNectar(id);
+      if (!res.ok) {
+        if (res.reason === 'none') showToast('No Golden Nectar! Greet honeybees in the meadow to collect some.', 'warn', '✨');
+        else if (res.reason === 'cap') notifyLevelCap(sp);
+        return;
+      }
+      sfx.feed();
+      showToast(`${sp.name}: Golden Nectar · +${res.xpGain} XP · +${res.bondGain} bond`, 'good', '✨');
+      if (res.levelUps > 0) { sfx.levelUp(); showToast(`Level up! ${sp.name} reached Lv. ${res.newLevel}.`, 'gold', '✨'); }
+      else if (res.atCap) notifyLevelCap(sp);
     } else if (action === 'dock') {
       const res = toggleDock(id);
       if (!res.ok) { showToast('Your dock is full (5/5). Send one critter to the aviary first.', 'warn', '🪹'); return; }
@@ -1663,10 +1879,11 @@ function renderHelp() {
           <div class="help-card"><span class="help-ico">🧭</span><div><h3>Glide around the meadow</h3><p><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> or arrow keys to glide, <kbd>Shift</kbd> to dash. Drag to look around and scroll to zoom. Click the <b>Meadow Map</b> to fly there. Wild butterflies, moths, caterpillars and hidden pupae keep regenerating around the meadow — and snails, bees &amp; dragonflies are friendly locals you can say hello to. Rare <b>special bees, snails and dragonflies</b> shimmer in the meadow and can be approached and caught too!</p></div></div>
           <div class="help-card"><span class="help-ico">🦋</span><div><h3>Approach &amp; catch</h3><p>Get close to a wild butterfly, moth, special bee, snail or dragonfly — when a glowing ring appears, press <kbd>E</kbd>, click it, or use the approach prompt. Catch odds depend on rarity; a failed swing lets it escape for a while. Your collection is capped at <b>${COLLECTION_MAX}</b> adults, so release critters you don't need to make room.</p></div></div>
           <div class="help-card"><span class="help-ico">⚔️</span><div><h3>Send out a critter to duel</h3><p>In an encounter, choose <b>Send Out</b> instead of catching. Pick a fighter from your dock and duel side-by-side. Dueling costs ${BATTLE_ENERGY} energy; winning earns nectar, XP and calms the wild critter, boosting its catch chance by up to +34%.</p></div></div>
-          <div class="help-card"><span class="help-ico">🍯</span><div><h3>Feed your dock</h3><p>Tap a critter in your dock, then <b>Feed Nectar</b> (${FEED_COST} nectar): +${FEED_ENERGY} energy, +${FEED_XP} XP and +${FEED_BOND} bond. Tired critters (under ${BATTLE_ENERGY} energy) can't duel until fed. Feeding can trigger a level-up!</p></div></div>
+          <div class="help-card"><span class="help-ico">🍯</span><div><h3>Feed your dock</h3><p>Tap a critter in your dock, then <b>Feed Nectar</b> (${FEED_COST} nectar): +${FEED_ENERGY} energy, +${FEED_XP} XP and +${FEED_BOND} bond. Tired critters (under ${BATTLE_ENERGY} energy) can't duel until fed. Feeding can trigger a level-up!<br><br><b>Golden Nectar ✨</b> is a special honey from <b>honeybees</b> — feed a drop to any critter for <b>+${GOLDEN_NECTAR_XP} XP</b> and +${GOLDEN_NECTAR_BOND} bond. It costs no regular nectar, works even at full energy, and pauses at the dimension's level cap.</p></div></div>
+          <div class="help-card"><span class="help-ico">🌌</span><div><h3>Endless dimensions</h3><p>When any critter reaches <b>Lv. ${DIMENSION_LEVEL_STEP}</b>, <b>Dimension 2</b> unlocks. Reach <b>Lv. ${DIMENSION_LEVEL_STEP * 2}</b> in Dimension 2 to unlock Dimension 3, then Lv. ${DIMENSION_LEVEL_STEP * 3} in Dimension 3, and so on forever. Every dimension has its own colour palette, wild critters <b>+${DIMENSION_LEVEL_STEP} levels</b> stronger, and a level cap of <b>Lv. ${DIMENSION_LEVEL_STEP} × dimension</b>. Travel any time from the <b>Dimension</b> button in the HUD.</p></div></div>
           <div class="help-card"><span class="help-ico">🏡</span><div><h3>Dock of five, 100 collection &amp; Release</h3><p>Your dock holds five adults; extra catches wait in the aviary. The whole collection (dock + aviary) is capped at <b>${COLLECTION_MAX}</b> critters — catches and emergences pause at ${COLLECTION_MAX}/${COLLECTION_MAX} until you <b>Release</b> one from a card or dock popover. Released critters head back into the meadow and free a slot; releasing a full collection lets waiting chrysalises open right away.</p></div></div>
           <div class="help-card"><span class="help-ico">✨</span><div><h3>Set out a companion</h3><p>Use <b>Set Out</b> on a docked critter to have it flutter or crawl beside you in the meadow. Rare, Epic and Legendary species really do sparkle — the rarer they are, the stronger and sparklier.</p></div></div>
-          <div class="help-card wide"><span class="help-ico">🐛</span><div><h3>Caterpillars, hidden chrysalises &amp; meadow friends</h3><p>Every butterfly and moth starts life as a caterpillar! Pick up wiggly caterpillars near flower drifts (lime dots on the map), then feed them leaves in the <b>Nursery</b> — ${FEED_LEAVES_COST} leaves per meal, ${FEEDS_TO_PUPATE} meals to pupate into a jade chrysalis or silken cocoon. They open on their own about ${Math.round(CHRYSALIS_MS / 1000)}s later at a random level. Leaves regrow every ${Math.round(LEAVES_REGEN_MS / 1000)}s, up to ${LEAVES_CAP}. Special bees, snails &amp; dragonflies (diamond gems on the map) don't pass through a nursery — catch them wild!<br><br><b>Hidden pupae:</b> keep an eye out for a glint tucked under a tree, flower drift or leafy nook — a wild chrysalis or cocoon you can investigate with <kbd>E</kbd> and take to the Nursery (it's already pupated and emerges in roughly 15–25s).<br><br><b>Meadow friends:</b> get close to an ordinary garden snail 🐌, honeybee 🐝 or dragonfly 🐉 and press <kbd>E</kbd> to say hello. A snail shares a leaf (+1 🍃), a bee shares honeydew (+1 🍯), and a dragonfly brings both (+1 🍯 &amp; +1 🍃) — then each needs a short rest before another greeting.</p></div></div>
+          <div class="help-card wide"><span class="help-ico">🐛</span><div><h3>Caterpillars, hidden chrysalises &amp; meadow friends</h3><p>Every butterfly and moth starts life as a caterpillar! Pick up wiggly caterpillars near flower drifts (lime dots on the map), then feed them leaves in the <b>Nursery</b> — ${FEED_LEAVES_COST} leaves per meal, ${FEEDS_TO_PUPATE} meals to pupate into a jade chrysalis or silken cocoon. They open on their own about ${Math.round(CHRYSALIS_MS / 1000)}s later at a random level. Leaves regrow every ${Math.round(LEAVES_REGEN_MS / 1000)}s, up to ${LEAVES_CAP}. Special bees, snails &amp; dragonflies (diamond gems on the map) don't pass through a nursery — catch them wild!<br><br><b>Hidden pupae:</b> keep an eye out for a glint tucked under a tree, flower drift or leafy nook — a wild chrysalis or cocoon you can investigate with <kbd>E</kbd> and take to the Nursery (it's already pupated and emerges in roughly 15–25s).<br><br><b>Meadow friends:</b> get close to an ordinary garden snail 🐌, honeybee 🐝 or dragonfly 🐉 and press <kbd>E</kbd> to say hello. A snail shares a leaf (+1 🍃), a honeybee shares a drop of <b>Golden Nectar</b> (+1 ✨ — feed it to a critter for bonus XP), and a dragonfly brings both nectar and a leaf (+1 🍯 &amp; +1 🍃) — then each needs a short rest before another greeting.</p></div></div>
         </div>
         <div class="help-rarity">
           <h3>Rarity &amp; strength</h3>
@@ -1684,10 +1901,12 @@ function renderHelp() {
           <span class="summary-pill">🕊️ Released <strong>${state.stats.released || 0}</strong></span>
           <span class="summary-pill">🏆 Duels won <strong>${state.stats.battlesWon}</strong></span>
           <span class="summary-pill">🍯 Feeds <strong>${state.stats.fed}</strong></span>
+          <span class="summary-pill">✨ Golden Nectar fed <strong>${state.stats.goldenNectarFed || 0}</strong></span>
           <span class="summary-pill">🐛 Raised <strong>${state.stats.raised || 0}</strong></span>
           <span class="summary-pill">✨ Hidden finds <strong>${state.stats.foundChrysalises || 0}</strong></span>
           <span class="summary-pill">👋 Friends greeted <strong>${state.stats.friendsGreeted || 0}</strong></span>
           <span class="summary-pill">📖 Species <strong>${discoveredCount()}/${TOTAL_SPECIES}</strong></span>
+          <span class="summary-pill">${dimensionIcon(state.dimension)} Dimension <strong>${state.dimension} · ${dimensionName(state.dimension)}</strong></span>
         </div>
         <div class="help-save-note">Playing as <b id="help-player-name"></b> — your meadow is saved under this keeper name. Resetting erases only this name's save.</div>
         <div class="help-actions">
@@ -1719,6 +1938,7 @@ function renderHelp() {
     }
     helpResetArmed = false;
     resetGame();
+    applyDimensionTheme();
     resetWildPopulation();
     emergenceQueue = [];
     if (getCompanion()) world.setCompanion(null);
@@ -1866,6 +2086,7 @@ function bindStaticEvents() {
   $('#start-help-btn').addEventListener('click', () => { sfx.unlock(); openHelp(); });
   $('#aviary-btn').addEventListener('click', () => { if (!started || activeModal || activeBattle) return; openAviary('aviary'); });
   $('#nursery-btn').addEventListener('click', () => { if (!started || activeModal || activeBattle) return; openAviary('nursery'); });
+  $('#dimension-btn').addEventListener('click', () => { if (!started || activeModal || activeBattle) return; openDimensions(); });
   $('#help-btn').addEventListener('click', () => { if (!started || activeModal || activeBattle) return; openHelp(); });
   $('#sound-btn').addEventListener('click', () => {
     sfx.unlock();
@@ -1925,7 +2146,7 @@ function bindStaticEvents() {
       if (activeBattle) return;
       if (activeModal) {
         if (activeModal.type === 'encounter' && activeModal.catching) return;
-        if (['help', 'aviary', 'result', 'encounter', 'caterpillar-result', 'pupa-result', 'emergence'].includes(activeModal.type)) closeModal();
+        if (['help', 'aviary', 'result', 'encounter', 'caterpillar-result', 'pupa-result', 'emergence', 'dimensions'].includes(activeModal.type)) closeModal();
       } else if (popoverId) {
         closePopover();
       }
@@ -1948,6 +2169,22 @@ function bindStaticEvents() {
   });
   bus.addEventListener('companion:changed', (e) => {
     world.setCompanion(e.detail.butterfly || null);
+  });
+  bus.addEventListener('dimension:unlocked', (e) => {
+    const { unlocked, firstNew } = e.detail || {};
+    dimensionAlert = true;
+    updateHUD();
+    if (activeModal?.type === 'dimensions') renderDimensions();
+    const dim = clampDimension(firstNew || unlocked || 2);
+    const th = dimensionTheme(dim);
+    const [lo] = wildLevelRange('common', dim);
+    const [, hi] = wildLevelRange('legendary', dim);
+    setTimeout(() => {
+      sfx.levelUp();
+      if (activeModal?.type !== 'dimensions') {
+        showToast(`Dimension ${dim} unlocked — ${th.name}! Wild critters are Lv. ${lo}–${hi}. Open the Dimension button to travel.`, 'gold', th.icon);
+      }
+    }, 420);
   });
 }
 
@@ -2066,6 +2303,8 @@ function enterMeadow() {
     }
   }
   started = true;
+  applyDimensionTheme();
+  resetWildPopulation();
   els.startScreen.classList.add('leaving');
   setTimeout(() => { els.startScreen.style.display = 'none'; }, 850);
   [els.hud, els.minimap, els.dock, els.hints].forEach((el) => el.classList.remove('is-hidden'));
