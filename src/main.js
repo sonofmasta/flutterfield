@@ -32,6 +32,9 @@ import {
 } from './art.js';
 import { sfx } from './audio.js';
 import { Battle } from './battle.js';
+import {
+  encodeDuelChallenge, decodeDuelChallenge, buildDuelLink, escapeHtml,
+} from './duelLinks.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -76,13 +79,55 @@ let starterNeeded = true;
 let playerPreview = { ok: false, name: '', exists: false, migrated: false, needsStarter: true };
 let dimensionAlert = false;
 let lastCapToastAt = 0;
+let pendingDuelChallenge = null;
+let pendingDuelError = false;
 const els = {};
 
 // ===========================================================================
 // Boot
 // ===========================================================================
+function clearDuelLinkFromAddress() {
+  try {
+    const url = new URL(location.href);
+    url.searchParams.delete('duel');
+    url.hash = '';
+    history.replaceState(null, '', `${url.pathname}${url.search}`);
+  } catch (err) { /* ignore malformed URLs */ }
+}
+
+function consumeDuelLinkFromLocation() {
+  try {
+    const rawDuel = location.hash || location.search || '';
+    if (!/[#?&]duel=/.test(rawDuel)) return false;
+    const decoded = decodeDuelChallenge(rawDuel);
+    if (!decoded) {
+      clearDuelLinkFromAddress();
+      pendingDuelError = true;
+      if (started) {
+        pendingDuelError = false;
+        showToast('That Friend Duel link was incomplete or damaged.', 'warn', '⚔️');
+      }
+      return true;
+    }
+    if (started && !activeModal && !activeBattle) {
+      clearDuelLinkFromAddress();
+      showToast(`Friend Duel challenge from ${decoded.name || 'A friend'}!`, 'gold', '⚔️');
+      openDuelModal('challenge', decoded);
+    } else {
+      // Keep the #duel=... address on the title screen so a refresh still works.
+      pendingDuelChallenge = decoded;
+    }
+    return true;
+  } catch (err) {
+    return false;
+  }
+}
+
 function init() {
   const lastPlayer = loadLastPlayer();
+  // A Friend Duel link/code can arrive as #duel=... or ?duel=... — hold the
+  // decoded challenge for after the keeper enters, then clean the address bar.
+  consumeDuelLinkFromLocation();
   sfx.setEnabled(state.sound);
   Object.assign(els, {
     hud: $('#hud'), minimap: $('#minimap'), hints: $('#control-hints'), dock: $('#dock'),
@@ -134,6 +179,8 @@ function init() {
       world, openEncounter, openAviary, openHelp, showToast, pickupCaterpillar, onTickerTick,
       collectHiddenPupa, greetFriend, releaseButterfly, noteWildRemoved, noteCaterpillarRemoved, notePupaRemoved, manageWildlife,
       openDimensions, renderDimensions, applyDimensionTheme, resetWildPopulation, travelToDimension,
+      openDuelModal, renderDuelModal, startFriendlyDuel,
+      get pendingDuelChallenge() { return pendingDuelChallenge; },
       get dimensionAlert() { return dimensionAlert; },
       get state() { return state; }, get modal() { return activeModal; }, get battle() { return activeBattle; },
       get emergenceQueue() { return emergenceQueue; }, flushEmergenceCelebrations,
@@ -1427,6 +1474,291 @@ function renderDimensions() {
   }));
 }
 
+// ===========================================================================
+// Friend Duels — shareable challenge links
+// ===========================================================================
+function openDuelModal(tab = 'share', challenge = null) {
+  if (!started || activeModal || activeBattle) return;
+  closePopover(true);
+  hidePrompt();
+  world.setInputEnabled(false);
+  world.pause();
+  sfx.open();
+  const dock = getDock();
+  const companion = getCompanion();
+  const shareId = companion && dock.some((b) => b.id === companion.id) ? companion.id : (dock[0]?.id || null);
+  activeModal = {
+    type: 'duel', loop: null, tab: challenge ? 'challenge' : (tab === 'challenge' ? 'challenge' : 'share'),
+    challenge: challenge || null, shareId, selectedId: null, pasteError: '', inputCode: '',
+  };
+  renderDuelModal();
+}
+
+function duelOwnedCard(bf, selected, attrName, disabledReason = '') {
+  const sp = getSpecies(bf), rarity = getRarity(bf);
+  const sparkles = rarity.sparkle > 0 ? rarity.sparkle * 4 : 0;
+  const disabled = Boolean(disabledReason);
+  const attrs = disabled
+    ? `disabled title="${escapeHtml(disabledReason)}"`
+    : `title="Choose ${escapeHtml(sp.name)}"`;
+  return `<button class="duel-fighter rarity-${bf.rarity}${selected ? ' selected' : ''}${disabled ? ' is-tired' : ''}" type="button" ${attrName}="${escapeHtml(bf.id)}" ${attrs}>
+    <span class="duel-fighter-portrait rarity-${bf.rarity}"><canvas data-duel-portrait="${escapeHtml(bf.id)}" data-sparkles="${sparkles}"></canvas></span>
+    <span class="duel-fighter-info">
+      <strong>${escapeHtml(sp.name)}</strong>
+      <small><span class="rarity-text rarity-${bf.rarity}">${rarity.name}</span> · Lv. ${bf.level}</small>
+      <small>⚡ ${bf.energy}/100${disabled ? ` · ${escapeHtml(disabledReason)}` : ''}</small>
+    </span>
+    <span class="duel-pick-mark" aria-hidden="true">${selected ? '✓' : ''}</span>
+  </button>`;
+}
+
+function renderDuelShare(m, dock) {
+  if (!dock.length) {
+    return `<div class="duel-empty">Your dock is empty! Move a critter into your dock from the Aviary first, then come back to send a challenge.</div>`;
+  }
+  if (!m.shareId || !dock.some((b) => b.id === m.shareId)) m.shareId = dock[0].id;
+  const bf = getButterfly(m.shareId) || dock[0];
+  const sp = getSpecies(bf), rarity = getRarity(bf);
+  const code = encodeDuelChallenge(playerName || 'A keeper', bf);
+  const link = code ? buildDuelLink(code) : '';
+  return `
+    <p class="duel-lede">Choose one critter from your dock to send as a challenge. Anyone who opens your link can battle an AI copy of it from anywhere in the world — no server, no accounts, and you don't both need to be online at once.</p>
+    <div class="section-title">Your dock · pick a champion</div>
+    <div class="duel-fighter-grid">${dock.map((b) => duelOwnedCard(b, b.id === bf.id, 'data-duel-share')).join('')}</div>
+    <div class="duel-share-panel">
+      <div class="duel-share-head"><span>🎯 Sharing</span><strong>${escapeHtml(playerName || 'A keeper')}'s ${escapeHtml(sp.name)} · Lv. ${bf.level}</strong><span class="rarity-text rarity-${bf.rarity}">${rarity.name}</span></div>
+      <label class="duel-field-label" for="duel-link-input">Challenge link — send this to a friend</label>
+      <div class="duel-copy-row">
+        <input class="duel-copy-input" id="duel-link-input" type="text" readonly value="${escapeHtml(link)}" aria-label="Challenge link" />
+        <button class="btn btn-gold duel-copy-btn" type="button" data-duel-copy="link">Copy Link</button>
+      </div>
+      <label class="duel-field-label" for="duel-code-input">Or share the short challenge code</label>
+      <div class="duel-copy-row">
+        <input class="duel-copy-input" id="duel-code-input" type="text" readonly value="${escapeHtml(code)}" aria-label="Challenge code" />
+        <button class="btn btn-secondary duel-copy-btn" type="button" data-duel-copy="code">Copy Code</button>
+      </div>
+      <p class="duel-share-note">Challenge matches use the chosen critter's species, level, stats and moves. Your friend picks a fighter from their dock; wins earn nectar, XP and bond, and your critter stays safely in your own meadow.</p>
+    </div>`;
+}
+
+function renderDuelChallenge(m, dock) {
+  const pasteForm = (withLabel) => `
+    <form class="duel-paste-form" id="duel-paste-form">
+      ${withLabel ? '<label class="duel-field-label" for="duel-paste-input">Friend challenge link or code</label>' : ''}
+      <div class="duel-copy-row">
+        <input class="duel-copy-input" id="duel-paste-input" type="text" autocomplete="off" spellcheck="false" placeholder="Paste a #duel= link or short code" value="${escapeHtml(m.inputCode || '')}" />
+        <button class="btn btn-primary duel-copy-btn" type="submit">Load Challenge</button>
+      </div>
+      ${m.pasteError ? `<p class="duel-error">${escapeHtml(m.pasteError)}</p>` : ''}
+    </form>`;
+  if (!m.challenge) {
+    return `
+      <p class="duel-lede">Battle a friend's critter! Paste the Friend Duel link or short code they sent you, pick a fighter from your dock, and step into the duel ring.</p>
+      ${pasteForm(true)}
+      <div class="duel-empty duel-hint-box">No challenge loaded yet. Ask a friend to open <b>⚔️ Friend Duel → Share a Challenge</b>, then paste their link or code here.</div>`;
+  }
+  const ch = m.challenge;
+  const c = ch.critter;
+  const wild = createWild(c.speciesId, { level: c.level, variance: c.variance, seed: c.seed, id: 'friend_preview' });
+  const sp = getSpecies(wild), rarity = getRarity(wild), stats = getStats(wild);
+  const owner = escapeHtml(ch.name || 'A friend');
+  if (!m.selectedId || !dock.some((b) => b.id === m.selectedId)) {
+    const ready = dock.find((b) => b.energy >= BATTLE_ENERGY) || dock[0];
+    m.selectedId = ready?.id || null;
+  }
+  const selected = m.selectedId ? getButterfly(m.selectedId) : null;
+  const canFight = Boolean(selected && selected.energy >= BATTLE_ENERGY);
+  const sparkles = rarity.sparkle > 0 ? rarity.sparkle * 4 : 0;
+  const fightHint = !selected ? 'Pick a fighter from your dock' : (selected.energy < BATTLE_ENERGY ? 'Your fighter needs nectar first' : 'Start a friendly duel');
+  return `
+    <div class="duel-challenge-card rarity-${wild.rarity}">
+      <div class="duel-challenge-portrait"><canvas data-duel-challenge-portrait="1" data-sparkles="${sparkles}"></canvas></div>
+      <div class="duel-challenge-info">
+        <div class="duel-challenge-owner">⚔️ Challenge from <b>${owner}</b></div>
+        <h3>${escapeHtml(sp.name)} <span class="duel-ch-tags"><span class="rarity-text rarity-${wild.rarity}">${rarity.name}</span> · Lv. ${wild.level}</span></h3>
+        <div class="duel-ch-stats">
+          <span><small>${STAT_LABELS.hp}</small><b>${stats.hp}</b></span>
+          <span><small>${STAT_LABELS.atk}</small><b>${stats.atk}</b></span>
+          <span><small>${STAT_LABELS.def}</small><b>${stats.def}</b></span>
+          <span><small>${STAT_LABELS.spd}</small><b>${stats.spd}</b></span>
+        </div>
+        <p class="duel-ch-note">${owner}'s ${escapeHtml(KIND_LABEL[sp.kind].toLowerCase())} is ready. Choose your fighter below — friendly wins earn nectar, XP and bond.</p>
+      </div>
+    </div>
+    <div class="section-title">Your fighter · pick from your dock</div>
+    ${dock.length
+      ? `<div class="duel-fighter-grid">${dock.map((b) => duelOwnedCard(b, b.id === m.selectedId, 'data-duel-fighter', b.energy < BATTLE_ENERGY ? 'Needs nectar' : '')).join('')}</div>`
+      : `<div class="duel-empty">Your dock is empty! Move a critter into your dock from the Aviary first.</div>`}
+    <div class="duel-actions-row">
+      <button class="btn btn-gold btn-catch" id="duel-start-btn" type="button" ${canFight ? '' : 'disabled'} title="${escapeHtml(fightHint)}">
+        <span>⚔️ Start Duel</span>
+        <span class="btn-sub">${selected ? `costs ${BATTLE_ENERGY} energy · vs ${owner}'s ${escapeHtml(sp.name)}` : 'choose a fighter'}</span>
+      </button>
+    </div>
+    <details class="duel-other-code">
+      <summary>Use a different challenge code</summary>
+      ${pasteForm(false)}
+    </details>`;
+}
+
+function renderDuelModal() {
+  if (!activeModal || activeModal.type !== 'duel') return;
+  const m = activeModal;
+  const dock = getDock();
+  const tab = m.tab === 'challenge' ? 'challenge' : 'share';
+  m.tab = tab;
+  const body = tab === 'challenge' ? renderDuelChallenge(m, dock) : renderDuelShare(m, dock);
+  els.modalRoot.innerHTML = `
+    <div class="modal-backdrop" data-backdrop>
+      <div class="modal duel-modal" role="dialog" aria-modal="true" aria-label="Friend Duels">
+        <button class="modal-close" type="button" aria-label="Close friend duels" data-close-modal>×</button>
+        <div class="duel-head">
+          <div class="eyebrow">Play with friends anywhere</div>
+          <h2>⚔️ Friend Duels</h2>
+          <p>Share a challenge link with someone — they can battle an AI copy of your champion from anywhere in the world. No server or sign-in needed.</p>
+        </div>
+        <div class="tabs duel-tabs" role="tablist">
+          <button class="tab-btn ${tab === 'share' ? 'active' : ''}" type="button" role="tab" aria-selected="${tab === 'share'}" data-duel-tab="share">🔗 Share a Challenge</button>
+          <button class="tab-btn ${tab === 'challenge' ? 'active' : ''}" type="button" role="tab" aria-selected="${tab === 'challenge'}" data-duel-tab="challenge">⚔️ Battle a Friend${m.challenge ? ' <span>1</span>' : ''}</button>
+        </div>
+        <div class="duel-body">${body}</div>
+      </div>
+    </div>`;
+  $$('[data-duel-portrait]', els.modalRoot).forEach((c) => {
+    const bf = getButterfly(c.dataset.duelPortrait);
+    if (!bf) return;
+    renderPortrait(c, bf, { fill: 0.9, offsetY: -2, sparkles: Number(c.dataset.sparkles) || 0, time: 1.1 });
+  });
+  const chCanvas = $('[data-duel-challenge-portrait]', els.modalRoot);
+  if (chCanvas && m.challenge) {
+    renderPortrait(chCanvas, { speciesId: m.challenge.critter.speciesId, seed: m.challenge.critter.seed }, {
+      fill: 0.9, offsetY: -2, sparkles: Number(chCanvas.dataset.sparkles) || 0, time: 1.1,
+    });
+  }
+  const backdrop = $('[data-backdrop]', els.modalRoot);
+  backdrop.addEventListener('click', (e) => { if (e.target === backdrop) closeModal(); });
+  $$('[data-close-modal]', backdrop).forEach((b) => b.addEventListener('click', () => { sfx.click(); closeModal(); }));
+  $$('[data-duel-tab]', backdrop).forEach((b) => b.addEventListener('click', () => {
+    if (!activeModal || activeModal.type !== 'duel' || activeModal.tab === b.dataset.duelTab) return;
+    sfx.click();
+    activeModal.tab = b.dataset.duelTab;
+    activeModal.pasteError = '';
+    renderDuelModal();
+  }));
+  $$('[data-duel-share]', backdrop).forEach((b) => b.addEventListener('click', () => {
+    if (!activeModal || activeModal.type !== 'duel') return;
+    sfx.click();
+    activeModal.shareId = b.dataset.duelShare;
+    renderDuelModal();
+  }));
+  $$('[data-duel-fighter]', backdrop).forEach((b) => b.addEventListener('click', () => {
+    if (!activeModal || activeModal.type !== 'duel' || b.disabled) return;
+    sfx.click();
+    activeModal.selectedId = b.dataset.duelFighter;
+    renderDuelModal();
+  }));
+  $$('[data-duel-copy]', backdrop).forEach((b) => b.addEventListener('click', () => {
+    const which = b.dataset.duelCopy;
+    const input = $(which === 'link' ? '#duel-link-input' : '#duel-code-input', els.modalRoot);
+    if (input) copyDuelText(input.value, which === 'link' ? 'Challenge link' : 'Challenge code', input);
+  }));
+  const pasteForm = $('#duel-paste-form', backdrop);
+  if (pasteForm) {
+    pasteForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (!activeModal || activeModal.type !== 'duel') return;
+      const input = $('#duel-paste-input', pasteForm);
+      const raw = input?.value || '';
+      activeModal.inputCode = raw;
+      const decoded = decodeDuelChallenge(raw);
+      if (!decoded) {
+        activeModal.pasteError = 'That code or link could not be read — check it was copied completely.';
+        renderDuelModal();
+        return;
+      }
+      sfx.click();
+      activeModal.challenge = decoded;
+      activeModal.selectedId = null;
+      activeModal.tab = 'challenge';
+      activeModal.pasteError = '';
+      activeModal.inputCode = '';
+      renderDuelModal();
+    });
+  }
+  $('#duel-start-btn', backdrop)?.addEventListener('click', () => {
+    if (!activeModal || activeModal.type !== 'duel' || !activeModal.challenge) return;
+    startFriendlyDuel(activeModal.challenge, activeModal.selectedId);
+  });
+}
+
+async function copyDuelText(text, label, inputEl = null) {
+  let copied = false;
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      copied = true;
+    }
+  } catch (err) { copied = false; }
+  if (!copied) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
+      document.body.appendChild(ta);
+      ta.select();
+      ta.setSelectionRange(0, text.length);
+      copied = document.execCommand('copy');
+      ta.remove();
+    } catch (err) { copied = false; }
+  }
+  if (copied) {
+    showToast(`${label} copied!`, 'good', '📋');
+  } else {
+    inputEl?.focus();
+    inputEl?.select();
+    showToast(`Couldn't copy automatically — the ${label.toLowerCase()} is selected, copy it manually.`, 'warn', '📋');
+  }
+}
+
+function startFriendlyDuel(challenge, bfId) {
+  if (!challenge || !bfId || activeBattle) return;
+  const bf = getButterfly(bfId);
+  if (!bf) return;
+  const sp = getSpecies(bf);
+  if (bf.energy < BATTLE_ENERGY) {
+    sfx.click();
+    showToast(`${sp.name} is too tired to duel. Feed some nectar from your dock first.`, 'warn', '🍯');
+    return;
+  }
+  const c = challenge.critter;
+  sfx.unlock();
+  if (!spendBattleEnergy(bfId)) return;
+  const wild = createWild(c.speciesId, { level: c.level, variance: c.variance, seed: c.seed, id: `friend_${Date.now()}` });
+  wild.dimension = state.dimension;
+  stopActiveLoop();
+  activeModal = null;
+  els.modalRoot.innerHTML = '';
+  hidePrompt();
+  world.setInputEnabled(false);
+  closePopover(true);
+  world.pause();
+  activeBattle = new Battle(els.battleRoot, {
+    player: bf, wild, friendly: true, opponentName: challenge.name,
+    hooks: {
+      onExit: () => {
+        activeBattle = null;
+        world.resume();
+        if (started) world.setInputEnabled(true);
+        updateHUD();
+        renderDock();
+        setTimeout(flushEmergenceCelebrations, 360);
+      },
+    },
+  });
+  activeBattle.open();
+}
+
 function openAviary(tab = 'aviary') {
   if (activeModal || activeBattle || !started) return;
   closePopover(true);
@@ -1927,6 +2259,7 @@ function renderHelp() {
           <div class="help-card"><span class="help-ico">⚔️</span><div><h3>Send out a critter to duel</h3><p>In an encounter, choose <b>Send Out</b> instead of catching. Pick a fighter from your dock and duel side-by-side. Dueling costs ${BATTLE_ENERGY} energy; winning earns nectar, XP and calms the wild critter, boosting its catch chance by up to +34%.</p></div></div>
           <div class="help-card"><span class="help-ico">🍯</span><div><h3>Feed your dock</h3><p>Tap a critter in your dock, then <b>Feed Nectar</b> (${FEED_COST} nectar): +${FEED_ENERGY} energy, +${FEED_XP} XP and +${FEED_BOND} bond. Tired critters (under ${BATTLE_ENERGY} energy) can't duel until fed. Feeding can trigger a level-up!<br><br><b>Golden Nectar ✨</b> is a special honey from <b>honeybees</b> — feed a drop to any critter for <b>+${goldenNectarXp(state.dimension)} XP</b> and +${GOLDEN_NECTAR_BOND} bond in Dimension ${clampDimension(state.dimension)}. Its XP <b>doubles each dimension</b> (+${GOLDEN_NECTAR_XP} in Dimension 1, +${GOLDEN_NECTAR_XP * 2} in Dimension 2, +${GOLDEN_NECTAR_XP * 4} in Dimension 3, ...). It costs no regular nectar, works even at full energy, and pauses at the dimension's level cap.</p></div></div>
           <div class="help-card"><span class="help-ico">🌌</span><div><h3>Endless dimensions</h3><p>When any critter reaches <b>Lv. ${DIMENSION_LEVEL_STEP}</b>, <b>Dimension 2</b> unlocks. Reach <b>Lv. ${DIMENSION_LEVEL_STEP * 2}</b> in Dimension 2 to unlock Dimension 3, then Lv. ${DIMENSION_LEVEL_STEP * 3} in Dimension 3, and so on forever. Every dimension has its own colour palette, wild critters <b>+${DIMENSION_LEVEL_STEP} levels</b> stronger, and a level cap of <b>Lv. ${DIMENSION_LEVEL_STEP} × dimension</b>. Travel any time from the <b>Dimension</b> button in the HUD.</p></div></div>
+          <div class="help-card"><span class="help-ico">⚔️</span><div><h3>Friend Duels</h3><p>Open the <b>⚔️</b> button in the HUD to share a challenge link or short code for any critter in your dock — bees, snails, dragonflies, butterflies or moths. Anyone who opens it picks a fighter from their own dock and battles an AI copy of your champion from anywhere in the world; no server or sign-in needed. Friendly duels cost ${BATTLE_ENERGY} energy and wins earn nectar, XP and bond.</p></div></div>
           <div class="help-card"><span class="help-ico">🏡</span><div><h3>Dock of five, 100 collection &amp; Release</h3><p>Your dock holds five adults; extra catches wait in the aviary. The whole collection (dock + aviary) is capped at <b>${COLLECTION_MAX}</b> critters — catches and emergences pause at ${COLLECTION_MAX}/${COLLECTION_MAX} until you <b>Release</b> one from a card or dock popover. Released critters head back into the meadow and free a slot; releasing a full collection lets waiting chrysalises open right away.</p></div></div>
           <div class="help-card"><span class="help-ico">✨</span><div><h3>Set out a companion</h3><p>Use <b>Set Out</b> on a docked critter to have it flutter or crawl beside you in the meadow. Rare, Epic and Legendary species really do sparkle — the rarer they are, the stronger and sparklier.</p></div></div>
           <div class="help-card wide"><span class="help-ico">🐛</span><div><h3>Caterpillars, hidden chrysalises &amp; meadow friends</h3><p>Every butterfly and moth starts life as a caterpillar! Pick up wiggly caterpillars near flower drifts (lime dots on the map), then feed them leaves in the <b>Nursery</b> — ${FEED_LEAVES_COST} leaves per meal, ${FEEDS_TO_PUPATE} meals to pupate into a jade chrysalis or silken cocoon. They open on their own about ${Math.round(CHRYSALIS_MS / 1000)}s later at a random level. Leaves regrow every ${Math.round(LEAVES_REGEN_MS / 1000)}s, up to ${LEAVES_CAP}. Special bees, snails &amp; dragonflies (diamond gems on the map) don't pass through a nursery — catch them wild!<br><br><b>Hidden pupae:</b> keep an eye out for a glint tucked under a tree, flower drift or leafy nook — a wild chrysalis or cocoon you can investigate with <kbd>E</kbd> and take to the Nursery (it's already pupated and emerges in roughly 15–25s).<br><br><b>Meadow friends:</b> get close to an ordinary garden snail 🐌, honeybee 🐝 or dragonfly 🐉 and press <kbd>E</kbd> to say hello. A snail shares a leaf and a pinch of <b>Sweet Bait</b> (+1 🍃 &amp; +1 🍬), a honeybee shares a drop of <b>Golden Nectar</b> (+1 ✨ — feed it to a critter for bonus XP), and a dragonfly brings both nectar and a leaf (+1 🍯 &amp; +1 🍃) — then each needs a short rest before another greeting.</p></div></div>
@@ -2167,6 +2500,10 @@ function bindStaticEvents() {
   $('#aviary-btn').addEventListener('click', () => { if (!started || activeModal || activeBattle) return; openAviary('aviary'); });
   $('#nursery-btn').addEventListener('click', () => { if (!started || activeModal || activeBattle) return; openAviary('nursery'); });
   $('#dimension-btn').addEventListener('click', () => { if (!started || activeModal || activeBattle) return; openDimensions(); });
+  $$('[data-open-duel]').forEach((b) => b.addEventListener('click', () => {
+    if (!started || activeModal || activeBattle) return;
+    openDuelModal();
+  }));
   $('#help-btn').addEventListener('click', () => { if (!started || activeModal || activeBattle) return; openHelp(); });
   $('#sound-btn').addEventListener('click', () => {
     sfx.unlock();
@@ -2226,7 +2563,7 @@ function bindStaticEvents() {
       if (activeBattle) return;
       if (activeModal) {
         if (activeModal.type === 'encounter' && activeModal.catching) return;
-        if (['help', 'aviary', 'result', 'encounter', 'caterpillar-result', 'pupa-result', 'emergence', 'dimensions'].includes(activeModal.type)) closeModal();
+        if (['help', 'aviary', 'result', 'encounter', 'caterpillar-result', 'pupa-result', 'emergence', 'dimensions', 'duel'].includes(activeModal.type)) closeModal();
       } else if (popoverId) {
         closePopover();
       }
@@ -2234,6 +2571,7 @@ function bindStaticEvents() {
   });
 
   window.addEventListener('resize', () => { positionPopover(); updateDockOffset(); });
+  window.addEventListener('hashchange', () => { consumeDuelLinkFromLocation(); });
 
   // Clicking outside the popover / dock closes the popover.
   document.addEventListener('pointerdown', (e) => {
@@ -2424,6 +2762,21 @@ function enterMeadow() {
         }, 1900);
       }
     }
+  }
+  if (pendingDuelChallenge) {
+    const incoming = pendingDuelChallenge;
+    pendingDuelChallenge = null;
+    setTimeout(() => {
+      if (!started || activeModal || activeBattle) return;
+      clearDuelLinkFromAddress();
+      showToast(`Friend Duel challenge from ${incoming.name || 'A friend'}!`, 'gold', '⚔️');
+      openDuelModal('challenge', incoming);
+    }, 1300);
+  } else if (pendingDuelError) {
+    pendingDuelError = false;
+    setTimeout(() => {
+      if (started) showToast('That Friend Duel link was incomplete or damaged.', 'warn', '⚔️');
+    }, 1500);
   }
   setTimeout(() => {
     if (newStarter) {

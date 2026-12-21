@@ -7,6 +7,7 @@ import {
 } from './data.js';
 import { drawButterfly, renderPortrait, drawSparkle } from './art.js';
 import { addCaught, grantVictory, recordDefeat, state, COLLECTION_MAX } from './state.js';
+import { cleanDuelName, escapeHtml } from './duelLinks.js';
 import { sfx } from './audio.js';
 
 const MOVE_META = {
@@ -17,9 +18,11 @@ const MOVE_META = {
 };
 
 export class Battle {
-  constructor(root, { player, wild, hooks = {} }) {
+  constructor(root, { player, wild, hooks = {}, friendly = false, opponentName = '' }) {
     this.root = root;
     this.hooks = hooks;
+    this.friendly = Boolean(friendly);
+    this.opponentName = cleanDuelName(opponentName) || 'A friend';
     this.playerBf = player;
     this.wild = wild;
     this.playerSpecies = SPECIES_BY_ID[player.speciesId];
@@ -68,8 +71,8 @@ export class Battle {
         <div class="battle-vignette"></div>
         <header class="battle-topbar">
           <div class="battle-heading">
-            <span class="battle-kicker">Meadow Duel</span>
-            <strong>Side-by-Side Showdown</strong>
+            <span class="battle-kicker">${this.friendly ? 'Friend Duel' : 'Meadow Duel'}</span>
+            <strong>${this.friendly ? `${escapeHtml(this.opponentName)}'s Challenge` : 'Side-by-Side Showdown'}</strong>
           </div>
           <div class="battle-round">Turn <span id="battle-round">1</span></div>
         </header>
@@ -458,6 +461,27 @@ export class Battle {
   async _finishFromFaint(fainted) {
     if (this.closed) return;
     const playerWon = fainted === this.enemy;
+    if (this.friendly) {
+      if (playerWon) {
+        const rewards = grantVictory(this.player.bf, this.wild);
+        this.rewards = rewards;
+        sfx.victory();
+        this.spawnBurst('player', 'status', '#ffe08a', 30);
+        this.spawnBurst('enemy', 'status', '#ffe08a', 14);
+        this.say(formatQuip(pick(QUIPS.win), {}), 'win');
+        await this.sleep(650);
+        if (this.closed) return;
+        this._showFriendlyVictory(rewards);
+      } else {
+        recordDefeat(this.player.bf);
+        sfx.defeat();
+        this.say(formatQuip(pick(QUIPS.lose), {}), 'lose');
+        await this.sleep(650);
+        if (this.closed) return;
+        this._showDefeat();
+      }
+      return;
+    }
     if (playerWon) {
       this.wild.calmed = true;
       const rewards = grantVictory(this.player.bf, this.wild);
@@ -477,6 +501,36 @@ export class Battle {
       if (this.closed) return;
       this._showDefeat();
     }
+  }
+
+  _showFriendlyVictory(rewards) {
+    const lvlText = rewards.levelUps > 0
+      ? `<div class="reward-levelup">✨ Level up! ${this.player.name} reached <b>Lv. ${rewards.newLevel}</b></div>`
+      : '';
+    const owner = escapeHtml(this.opponentName);
+    this.setBusy(true);
+    this.overlay.hidden = false;
+    this.overlay.innerHTML = `
+      <div class="duel-card victory-card rarity-${this.wild.rarity}">
+        <div class="duel-ribbon">Victory</div>
+        <div class="duel-sparkles" aria-hidden="true">✦ ✧ ✦</div>
+        <h2>Friend duel won!</h2>
+        <p class="duel-sub">You bested ${owner}'s ${this.enemy.name} in a friendly showdown.</p>
+        <div class="duel-rewards">
+          <div class="reward-chip"><span class="reward-ico">🍯</span><div><small>Nectar</small><strong>+${rewards.nectarGain}</strong></div></div>
+          <div class="reward-chip"><span class="reward-ico">⚡</span><div><small>Experience</small><strong>+${rewards.xpGain} XP</strong></div></div>
+          <div class="reward-chip"><span class="reward-ico">💛</span><div><small>Bond</small><strong>+${rewards.bondGain}</strong></div></div>
+        </div>
+        ${lvlText}
+        <div class="duel-actions">
+          <button class="btn btn-primary" id="duel-return-btn" type="button">Back to the meadow</button>
+        </div>
+        <p class="duel-fine">Friendly duel — ${owner}'s critter stayed safely in their own meadow.</p>
+      </div>`;
+    this.overlay.querySelector('#duel-return-btn').addEventListener('click', () => {
+      sfx.click();
+      this._finish({ outcome: 'win', wildRemoved: false, caught: false });
+    });
   }
 
   // ---- overlays ------------------------------------------------------------
@@ -612,11 +666,14 @@ export class Battle {
   _showDefeat() {
     this.setBusy(true);
     this.overlay.hidden = false;
+    const foe = this.friendly
+      ? `${escapeHtml(this.opponentName)}'s ${this.enemy.name}`
+      : this.enemy.name;
     this.overlay.innerHTML = `
       <div class="duel-card defeat-card">
         <div class="duel-ribbon">Defeated</div>
         <h2>Oh, dear!</h2>
-        <p class="duel-sub">${this.player.name} needs a breather. ${this.enemy.name} was just too tough this time.</p>
+        <p class="duel-sub">${this.player.name} needs a breather. ${foe} was just too tough this time.</p>
         <div class="duel-tip"><span>💡</span><p>Tip: rarer critters are stronger. Feed your dock nectar to restore energy, level up in easier duels, or come back with a rarer friend. Remember you can release unwanted adults to stay under the ${COLLECTION_MAX}-critter limit.</p></div>
         <div class="duel-actions"><button class="btn btn-primary" id="duel-done-btn" type="button">Back to the meadow</button></div>
       </div>`;
