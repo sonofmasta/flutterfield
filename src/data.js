@@ -772,7 +772,7 @@ export function createWild(speciesId, opts = {}) {
   return {
     id: opts.id ?? uid('w'),
     speciesId, rarity: species.rarity, level, variance, seed, stats,
-    hp: stats.maxHp, calmed: false, initial: Boolean(opts.initial), tierIndex: opts.tierIndex ?? 0,
+    hp: stats.maxHp, calmed: false, baited: false, initial: Boolean(opts.initial), tierIndex: opts.tierIndex ?? 0,
     dimension,
   };
 }
@@ -807,10 +807,15 @@ export function createCaught(wild) {
   };
 }
 
-export function catchChance(wild, calmed = false) {
+export const CATCH_MAX_CHANCE = 0.97;
+export const BAIT_CATCH_BONUS = 0.6;
+export const BAIT_MIN_CHANCE = 0.9;
+
+export function catchChance(wild, calmed = false, baited = Boolean(wild && wild.baited)) {
   const r = RARITIES[wild.rarity];
-  const bonus = calmed ? r.calmBonus : 0;
-  return Math.min(0.97, Math.round((r.catch + bonus) * 100) / 100);
+  let chance = r.catch + (calmed ? r.calmBonus : 0);
+  if (baited) chance = Math.max(chance + BAIT_CATCH_BONUS, BAIT_MIN_CHANCE);
+  return Math.min(CATCH_MAX_CHANCE, Math.round(chance * 100) / 100);
 }
 
 // ---------------------------------------------------------------------------

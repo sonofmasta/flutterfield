@@ -360,6 +360,15 @@ kbd {
   box-shadow: 0 8px 18px rgba(196, 130, 28, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.7);
 }
 .btn-golden:hover:not(:disabled) { filter: brightness(1.04); box-shadow: 0 10px 22px rgba(196, 130, 28, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.75); }
+.btn-baited {
+  background: linear-gradient(135deg, #fff2d6, #ffd792 55%, #ffc0a6);
+  color: #5a3510;
+  border: 1px solid rgba(190, 120, 30, 0.25);
+  box-shadow: 0 8px 18px rgba(196, 130, 28, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+.btn-baited:hover:not(:disabled) { filter: brightness(1.03); }
+.bait-btn { width: 100%; margin-bottom: 8px; padding: 9px 12px; font-size: 13px; border-radius: 13px; }
+.bait-btn .btn-sub { font-size: 10.5px; font-weight: 550; opacity: 0.75; }
 .btn-secondary { background: #e7f0e4; color: #2a4c36; border: 1px solid rgba(43, 74, 54, 0.14); }
 .btn-secondary:hover:not(:disabled) { background: #dcead9; }
 .btn-ghost { background: transparent; color: var(--ink-soft); border: 1px solid rgba(44, 36, 51, 0.16); }
@@ -469,6 +478,7 @@ kbd {
 .art-badges { position: absolute; left: 22px; right: 22px; bottom: 20px; z-index: 3; display: flex; justify-content: space-between; align-items: center; }
 .art-hint { position: absolute; right: 22px; top: 21px; z-index: 3; font-size: 10.5px; color: var(--ink-soft); font-weight: 550; display: flex; align-items: center; gap: 5px; background: rgba(255, 255, 255, 0.5); padding: 4px 9px; border-radius: 99px; }
 .calmed-pill { background: linear-gradient(135deg, #ffe8a6, #f6c75d); color: #6e4706; font-size: 10px; font-weight: 800; letter-spacing: 0.07em; text-transform: uppercase; padding: 4px 10px; border-radius: 99px; display: inline-flex; align-items: center; gap: 4px; box-shadow: 0 4px 10px rgba(179, 123, 28, 0.22); }
+.baited-pill { background: linear-gradient(135deg, #ffe1cc, #ffb99e); color: #7a3418; font-size: 10px; font-weight: 800; letter-spacing: 0.07em; text-transform: uppercase; padding: 4px 10px; border-radius: 99px; display: inline-flex; align-items: center; gap: 4px; box-shadow: 0 4px 10px rgba(180, 82, 36, 0.2); }
 .net-swoosh {
   position: absolute; z-index: 4; top: 34%; left: -10%; width: 170px; height: 170px; border-radius: 50%;
   border: 8px solid rgba(255, 250, 238, 0.92); background:

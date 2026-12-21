@@ -9,6 +9,7 @@ import {
   SPECIES, SPECIES_BY_ID, SPECIES_BY_RARITY, SPECIES_BY_KIND, TOTAL_SPECIES, KIND_LABEL,
   RARITIES, RARITY_ORDER, STAT_LABELS, STARTER_SPECIES, STARTER_LEVEL,
   createWild, rollRarity, getStats, getSpecies, getRarity, catchChance, uid, pick, randInt, wildLevelRange,
+  BAIT_MIN_CHANCE,
 } from './data.js';
 import {
   DIMENSION_LEVEL_STEP, clampDimension, dimensionIcon, dimensionLevelCap,
@@ -16,13 +17,13 @@ import {
 } from './dimensions.js';
 import {
   state, playerName, bus, DOCK_MAX, COLLECTION_MAX, FEED_COST, FEED_ENERGY, FEED_XP, FEED_BOND, BATTLE_ENERGY,
-  GOLDEN_NECTAR_XP, GOLDEN_NECTAR_BOND,
+  GOLDEN_NECTAR_XP, GOLDEN_NECTAR_BOND, BAIT_START,
   FEEDS_TO_PUPATE, CHRYSALIS_MS, FEED_LEAVES_COST, LEAVES_CAP, LEAVES_REGEN_MS, GRAPHICS_MODES, PLAYER_NAME_MAX,
   getDock, getReserve, getCompanion, getButterfly, markSeen, addCaught, addWildCaterpillar,
   addFoundChrysalis, releaseButterfly, giftFromFriend,
   feedButterfly, feedGoldenNectar, feedCaterpillar, regenLeaves, processEmergence, getNurseryItem, nurseryCounts,
   toggleDock, toggleCompanion, spendBattleEnergy, discoveredCount, seenCount, resetGame, setSound,
-  setGraphicsMode, xpInfo, canChooseStarter, grantStarterButterfly, goldenNectarXp,
+  setGraphicsMode, xpInfo, canChooseStarter, grantStarterButterfly, goldenNectarXp, spendBait,
   loadLastPlayer, lookupPlayer, selectPlayer, cleanPlayerName,
   travelToDimension, highestOwnedLevel,
 } from './state.js';
@@ -877,10 +878,11 @@ function greetFriend(friendId) {
   if (gift.given.nectar) bits.push(`+${gift.given.nectar} nectar`);
   if (gift.given.leaves) bits.push(`+${gift.given.leaves} ${gift.given.leaves === 1 ? 'leaf' : 'leaves'}`);
   if (gift.given.goldenNectar) bits.push(`+${gift.given.goldenNectar} Golden Nectar ✨`);
+  if (gift.given.bait) bits.push(`+${gift.given.bait} Sweet Bait 🍬`);
   sfx.greet(f.kind);
   let line;
   if (f.kind === 'bee') line = bits.length ? `The honeybee shares a drop of golden nectar! ${bits.join(' · ')}` : 'The honeybee buzzes a happy thank-you!';
-  else if (f.kind === 'snail') line = bits.length ? `The snail nudges a fresh leaf your way! ${bits.join(' · ')}` : 'The snail wiggles its eyestalks happily!';
+  else if (f.kind === 'snail') line = bits.length ? `The snail nudges a fresh leaf and a pinch of sweet bait your way! ${bits.join(' · ')}` : 'The snail wiggles its eyestalks happily!';
   else line = bits.length ? `The dragonfly zips a joyful loop and leaves a gift! ${bits.join(' · ')}` : 'The dragonfly zips a joyful loop around you!';
   showToast(line, 'good', meta.emoji);
 }
@@ -952,9 +954,21 @@ function renderEncounter() {
   stopActiveLoop();
   const sp = getSpecies(wild), rarity = getRarity(wild);
   const stats = wild.stats || getStats(wild);
-  const chance = encounterUnlocked(wild);
-  const baseChance = catchChance(wild, false);
   const calmed = wild.calmed;
+  const baited = Boolean(wild.baited);
+  const chance = encounterUnlocked(wild);
+  const baseChance = catchChance(wild, false, false);
+  const preBaitChance = catchChance(wild, calmed, false);
+  const baitChance = catchChance(wild, calmed, true);
+  const baitCount = state.bait;
+  const baitDisabled = baited || baitCount <= 0 || state.collection.length >= COLLECTION_MAX;
+  const baitTitle = baited
+    ? 'Sweet Bait is already working'
+    : baitCount <= 0
+      ? 'No Sweet Bait — greet garden snails in the meadow to collect more'
+      : state.collection.length >= COLLECTION_MAX
+        ? `Collection full (${state.collection.length}/${COLLECTION_MAX}) — release a critter to make room`
+        : `Scatter Sweet Bait to raise catch chance to ${Math.round(baitChance * 100)}% without needing a duel win`;
   const dock = getDock();
   const atCap = state.collection.length >= COLLECTION_MAX;
   const m = activeModal;
@@ -989,7 +1003,9 @@ function renderEncounter() {
         ${listHTML}
       </div>`;
   } else {
+    const baitHTML = baited ? '' : `<button class="btn btn-baited bait-btn" id="enc-bait-btn" type="button" ${baitDisabled ? 'disabled' : ''} title="${baitTitle}"><span>🍬 Scatter Sweet Bait</span><span class="btn-sub">${baitCount > 0 ? `${Math.round(preBaitChance * 100)}% → ${Math.round(baitChance * 100)}% · ${baitCount} left` : 'none left — garden snails share more'}</span></button>`;
     panelHTML = `
+      ${baitHTML}
       <div class="encounter-actions">
         <button class="btn btn-gold btn-catch" id="enc-catch-btn" type="button" ${atCap ? 'disabled' : ''}><span>${sp.art.icon} Catch</span><span class="btn-sub">${atCap ? `Collection full (${COLLECTION_MAX}/${COLLECTION_MAX})` : `${Math.round(chance * 100)}% chance`}</span></button>
         <button class="btn btn-secondary" id="enc-sendout-btn" type="button"><span>⚔️ Send Out</span><span class="btn-sub">duel with your dock</span></button>
@@ -1003,7 +1019,7 @@ function renderEncounter() {
         <button class="modal-close" type="button" aria-label="Leave encounter" data-close-modal>×</button>
         <div class="encounter-art">
           <div class="art-caption">Wild ${KIND_LABEL[sp.kind].toLowerCase()} encounter</div>
-          <div class="art-hint">${calmed ? '<span class="calmed-pill">✦ Calmed</span>' : 'New arrival'}</div>
+          <div class="art-hint">${calmed || baited ? `${calmed ? '<span class="calmed-pill">✦ Calmed</span>' : ''}${baited ? '<span class="baited-pill">🍬 Baited</span>' : ''}` : 'New arrival'}</div>
           <div class="net-swoosh" aria-hidden="true"></div>
           <canvas id="encounter-portrait"></canvas>
           <div class="art-badges">
@@ -1020,8 +1036,8 @@ function renderEncounter() {
           <div class="catch-box">
             <span class="catch-ico">${sp.art.icon}</span>
             <div class="catch-copy">
-              <strong>Catch chance ${calmed ? '<span class="calmed-pill">✦ Calmed bonus</span>' : ''}</strong>
-              <small>${atCap ? `Collection full (${state.collection.length}/${COLLECTION_MAX}) — release a critter from the Aviary to make room. You can still Send Out a fighter to duel it!` : (calmed ? `Calmed specimens are off guard: ${Math.round(baseChance * 100)}% → ${Math.round(chance * 100)}%.` : `Rarer ${KIND_LABEL[sp.kind].toLowerCase()} specimens are harder to catch. Win a duel to calm it and boost the odds.`)}</small>
+              <strong>Catch chance ${calmed ? '<span class="calmed-pill">✦ Calmed bonus</span>' : ''}${baited ? '<span class="baited-pill">🍬 Baited bonus</span>' : ''}</strong>
+              <small>${atCap ? `Collection full (${state.collection.length}/${COLLECTION_MAX}) — release a critter from the Aviary to make room. You can still Send Out a fighter to duel it!` : baited ? `Sweet Bait is working! Catch chance ${Math.round(preBaitChance * 100)}% → ${Math.round(chance * 100)}%.` : calmed ? `Calmed specimens are off guard: ${Math.round(baseChance * 100)}% → ${Math.round(chance * 100)}%.` : `Rarer ${KIND_LABEL[sp.kind].toLowerCase()} specimens are harder to catch. Win a duel to calm it, or scatter 🍬 Sweet Bait to make it much easier (${baitCount} left).`}</small>
             </div>
             <span class="catch-pct">${Math.round(chance * 100)}%</span>
           </div>
@@ -1050,6 +1066,7 @@ function renderEncounter() {
   $('[data-close-modal]', modal)?.addEventListener('click', () => closeModal());
   backdrop.addEventListener('click', (e) => { if (e.target === backdrop) leaveEncounter(); });
   $('#enc-leave-btn', modal)?.addEventListener('click', () => leaveEncounter());
+  $('#enc-bait-btn', modal)?.addEventListener('click', onBaitAttempt);
   $('#enc-catch-btn', modal)?.addEventListener('click', onCatchAttempt);
   $('#enc-sendout-btn', modal)?.addEventListener('click', () => {
     if (activeModal?.type !== 'encounter') return;
@@ -1072,6 +1089,31 @@ function leaveEncounter() {
   if (!activeModal || activeModal.type !== 'encounter') return;
   sfx.close();
   closeModal();
+}
+
+function onBaitAttempt() {
+  const m = activeModal;
+  if (!m || m.type !== 'encounter' || m.catching) return;
+  const wild = currentEncounterWild();
+  if (!wild || wild.baited) return;
+  if (state.collection.length >= COLLECTION_MAX) {
+    sfx.click();
+    showToast(`Collection full (${state.collection.length}/${COLLECTION_MAX}) — release a critter from the Aviary first.`, 'warn', '🪹');
+    return;
+  }
+  const before = catchChance(wild, wild.calmed, false);
+  const res = spendBait();
+  if (!res.ok) {
+    sfx.click();
+    showToast('No Sweet Bait! Greet garden snails in the meadow to collect more.', 'warn', '🍬');
+    renderEncounter();
+    return;
+  }
+  wild.baited = true;
+  const after = catchChance(wild, wild.calmed);
+  sfx.click();
+  showToast(`Sweet Bait scattered! Catch chance ${Math.round(before * 100)}% → ${Math.round(after * 100)}%.`, 'good', '🍬');
+  renderEncounter();
 }
 
 function onCatchAttempt() {
@@ -1201,7 +1243,7 @@ function showCatchResult(wild, res, success) {
         <div class="result-badge fail">So close</div>
         <canvas class="result-portrait" id="result-portrait"></canvas>
         <h2>It slipped the net!</h2>
-        <p>${escapedLine} Rarer specimens wriggle free more often — try calming the next one in a duel first. Its catch chance was ${Math.round(catchChance(wild, wild.calmed) * 100)}%.</p>
+        <p>${escapedLine} Rarer specimens wriggle free more often — try calming the next one in a duel or scattering Sweet Bait first. Its catch chance was ${Math.round(catchChance(wild, wild.calmed) * 100)}%.</p>
         <div class="result-actions">
           <button class="btn btn-primary" type="button" data-close-modal>Keep exploring</button>
         </div>
@@ -1619,6 +1661,7 @@ function renderAviary(preserveScroll = false) {
             <span class="summary-pill">📖 Species <strong>${discoveredCount()}/${TOTAL_SPECIES}</strong></span>
             <span class="summary-pill">🍯 Nectar <strong>${state.nectar}</strong></span>
             <span class="summary-pill">✨ Golden <strong>${state.goldenNectar}</strong></span>
+            <span class="summary-pill">🍬 Bait <strong>${state.bait}</strong></span>
             <span class="summary-pill">🍃 Leaves <strong>${state.leaves}</strong></span>
           </div>
         </header>
@@ -1880,13 +1923,13 @@ function renderHelp() {
         </div>
         <div class="help-grid">
           <div class="help-card"><span class="help-ico">🧭</span><div><h3>Glide around the meadow</h3><p><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> or arrow keys to glide, <kbd>Shift</kbd> to dash. Drag to look around and scroll to zoom. Click the <b>Meadow Map</b> to fly there. Wild butterflies, moths, caterpillars and hidden pupae keep regenerating around the meadow — and snails, bees &amp; dragonflies are friendly locals you can say hello to. Rare <b>special bees, snails and dragonflies</b> shimmer in the meadow and can be approached and caught too!</p></div></div>
-          <div class="help-card"><span class="help-ico">🦋</span><div><h3>Approach &amp; catch</h3><p>Get close to a wild butterfly, moth, special bee, snail or dragonfly — when a glowing ring appears, press <kbd>E</kbd>, click it, or use the approach prompt. Catch odds depend on rarity; a failed swing lets it escape for a while. Your collection is capped at <b>${COLLECTION_MAX}</b> adults, so release critters you don't need to make room.</p></div></div>
+          <div class="help-card"><span class="help-ico">🦋</span><div><h3>Approach &amp; catch</h3><p>Get close to a wild butterfly, moth, special bee, snail or dragonfly — when a glowing ring appears, press <kbd>E</kbd>, click it, or use the approach prompt. Catch odds depend on rarity; a failed swing lets it escape for a while. Your collection is capped at <b>${COLLECTION_MAX}</b> adults, so release critters you don't need to make room.<br><br><b>Sweet Bait 🍬</b> — in an encounter, press <b>Scatter Sweet Bait</b> before swinging to sharply raise catch chance (to at least <b>${Math.round(BAIT_MIN_CHANCE * 100)}%</b>, up to 97%) without needing to win a duel. You start with ${BAIT_START}; garden snails share more.</p></div></div>
           <div class="help-card"><span class="help-ico">⚔️</span><div><h3>Send out a critter to duel</h3><p>In an encounter, choose <b>Send Out</b> instead of catching. Pick a fighter from your dock and duel side-by-side. Dueling costs ${BATTLE_ENERGY} energy; winning earns nectar, XP and calms the wild critter, boosting its catch chance by up to +34%.</p></div></div>
           <div class="help-card"><span class="help-ico">🍯</span><div><h3>Feed your dock</h3><p>Tap a critter in your dock, then <b>Feed Nectar</b> (${FEED_COST} nectar): +${FEED_ENERGY} energy, +${FEED_XP} XP and +${FEED_BOND} bond. Tired critters (under ${BATTLE_ENERGY} energy) can't duel until fed. Feeding can trigger a level-up!<br><br><b>Golden Nectar ✨</b> is a special honey from <b>honeybees</b> — feed a drop to any critter for <b>+${goldenNectarXp(state.dimension)} XP</b> and +${GOLDEN_NECTAR_BOND} bond in Dimension ${clampDimension(state.dimension)}. Its XP <b>doubles each dimension</b> (+${GOLDEN_NECTAR_XP} in Dimension 1, +${GOLDEN_NECTAR_XP * 2} in Dimension 2, +${GOLDEN_NECTAR_XP * 4} in Dimension 3, ...). It costs no regular nectar, works even at full energy, and pauses at the dimension's level cap.</p></div></div>
           <div class="help-card"><span class="help-ico">🌌</span><div><h3>Endless dimensions</h3><p>When any critter reaches <b>Lv. ${DIMENSION_LEVEL_STEP}</b>, <b>Dimension 2</b> unlocks. Reach <b>Lv. ${DIMENSION_LEVEL_STEP * 2}</b> in Dimension 2 to unlock Dimension 3, then Lv. ${DIMENSION_LEVEL_STEP * 3} in Dimension 3, and so on forever. Every dimension has its own colour palette, wild critters <b>+${DIMENSION_LEVEL_STEP} levels</b> stronger, and a level cap of <b>Lv. ${DIMENSION_LEVEL_STEP} × dimension</b>. Travel any time from the <b>Dimension</b> button in the HUD.</p></div></div>
           <div class="help-card"><span class="help-ico">🏡</span><div><h3>Dock of five, 100 collection &amp; Release</h3><p>Your dock holds five adults; extra catches wait in the aviary. The whole collection (dock + aviary) is capped at <b>${COLLECTION_MAX}</b> critters — catches and emergences pause at ${COLLECTION_MAX}/${COLLECTION_MAX} until you <b>Release</b> one from a card or dock popover. Released critters head back into the meadow and free a slot; releasing a full collection lets waiting chrysalises open right away.</p></div></div>
           <div class="help-card"><span class="help-ico">✨</span><div><h3>Set out a companion</h3><p>Use <b>Set Out</b> on a docked critter to have it flutter or crawl beside you in the meadow. Rare, Epic and Legendary species really do sparkle — the rarer they are, the stronger and sparklier.</p></div></div>
-          <div class="help-card wide"><span class="help-ico">🐛</span><div><h3>Caterpillars, hidden chrysalises &amp; meadow friends</h3><p>Every butterfly and moth starts life as a caterpillar! Pick up wiggly caterpillars near flower drifts (lime dots on the map), then feed them leaves in the <b>Nursery</b> — ${FEED_LEAVES_COST} leaves per meal, ${FEEDS_TO_PUPATE} meals to pupate into a jade chrysalis or silken cocoon. They open on their own about ${Math.round(CHRYSALIS_MS / 1000)}s later at a random level. Leaves regrow every ${Math.round(LEAVES_REGEN_MS / 1000)}s, up to ${LEAVES_CAP}. Special bees, snails &amp; dragonflies (diamond gems on the map) don't pass through a nursery — catch them wild!<br><br><b>Hidden pupae:</b> keep an eye out for a glint tucked under a tree, flower drift or leafy nook — a wild chrysalis or cocoon you can investigate with <kbd>E</kbd> and take to the Nursery (it's already pupated and emerges in roughly 15–25s).<br><br><b>Meadow friends:</b> get close to an ordinary garden snail 🐌, honeybee 🐝 or dragonfly 🐉 and press <kbd>E</kbd> to say hello. A snail shares a leaf (+1 🍃), a honeybee shares a drop of <b>Golden Nectar</b> (+1 ✨ — feed it to a critter for bonus XP), and a dragonfly brings both nectar and a leaf (+1 🍯 &amp; +1 🍃) — then each needs a short rest before another greeting.</p></div></div>
+          <div class="help-card wide"><span class="help-ico">🐛</span><div><h3>Caterpillars, hidden chrysalises &amp; meadow friends</h3><p>Every butterfly and moth starts life as a caterpillar! Pick up wiggly caterpillars near flower drifts (lime dots on the map), then feed them leaves in the <b>Nursery</b> — ${FEED_LEAVES_COST} leaves per meal, ${FEEDS_TO_PUPATE} meals to pupate into a jade chrysalis or silken cocoon. They open on their own about ${Math.round(CHRYSALIS_MS / 1000)}s later at a random level. Leaves regrow every ${Math.round(LEAVES_REGEN_MS / 1000)}s, up to ${LEAVES_CAP}. Special bees, snails &amp; dragonflies (diamond gems on the map) don't pass through a nursery — catch them wild!<br><br><b>Hidden pupae:</b> keep an eye out for a glint tucked under a tree, flower drift or leafy nook — a wild chrysalis or cocoon you can investigate with <kbd>E</kbd> and take to the Nursery (it's already pupated and emerges in roughly 15–25s).<br><br><b>Meadow friends:</b> get close to an ordinary garden snail 🐌, honeybee 🐝 or dragonfly 🐉 and press <kbd>E</kbd> to say hello. A snail shares a leaf and a pinch of <b>Sweet Bait</b> (+1 🍃 &amp; +1 🍬), a honeybee shares a drop of <b>Golden Nectar</b> (+1 ✨ — feed it to a critter for bonus XP), and a dragonfly brings both nectar and a leaf (+1 🍯 &amp; +1 🍃) — then each needs a short rest before another greeting.</p></div></div>
         </div>
         <div class="help-rarity">
           <h3>Rarity &amp; strength</h3>
@@ -1905,6 +1948,7 @@ function renderHelp() {
           <span class="summary-pill">🏆 Duels won <strong>${state.stats.battlesWon}</strong></span>
           <span class="summary-pill">🍯 Feeds <strong>${state.stats.fed}</strong></span>
           <span class="summary-pill">✨ Golden Nectar fed <strong>${state.stats.goldenNectarFed || 0}</strong></span>
+          <span class="summary-pill">🍬 Bait used <strong>${state.stats.baitUsed || 0}</strong></span>
           <span class="summary-pill">🐛 Raised <strong>${state.stats.raised || 0}</strong></span>
           <span class="summary-pill">✨ Hidden finds <strong>${state.stats.foundChrysalises || 0}</strong></span>
           <span class="summary-pill">👋 Friends greeted <strong>${state.stats.friendsGreeted || 0}</strong></span>

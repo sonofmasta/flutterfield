@@ -22,6 +22,9 @@ export const FEED_BOND = 5;
 export const GOLDEN_NECTAR_XP = 60;
 export const GOLDEN_NECTAR_BOND = 2;
 export const GOLDEN_NECTAR_START = 1;
+export const BAIT_START = 3;
+export const BAIT_MAX = 99;
+export const BAIT_SNAIL_GIFT = 1;
 export const BATTLE_ENERGY = 15;
 
 // Caterpillar nursery
@@ -44,6 +47,7 @@ function defaults() {
   return {
     nectar: 30,
     goldenNectar: GOLDEN_NECTAR_START,
+    bait: BAIT_START,
     collection: [],
     dock: [],
     companionId: null,
@@ -61,7 +65,7 @@ function defaults() {
       caught: 0, battlesWon: 0, battlesLost: 0, fed: 0, steps: 0,
       raised: 0, caterpillars: 0, nurseryFeeds: 0,
       released: 0, foundChrysalises: 0, friendsGreeted: 0,
-      goldenNectarFed: 0, goldenNectarGifted: 0,
+      goldenNectarFed: 0, goldenNectarGifted: 0, baitUsed: 0, baitGifted: 0,
     },
   };
 }
@@ -91,6 +95,7 @@ function sanitize(raw) {
     Number.isFinite(raw.goldenNectar) ? Math.round(raw.goldenNectar) : GOLDEN_NECTAR_START,
     0, 9999,
   );
+  base.bait = clamp(Number.isFinite(raw.bait) ? Math.round(raw.bait) : BAIT_START, 0, BAIT_MAX);
   base.sound = raw.sound !== false;
   base.stats = { ...base.stats, ...(raw.stats || {}) };
   base.leaves = clamp(Number.isFinite(raw.leaves) ? Math.round(raw.leaves) : LEAVES_START, 0, LEAVES_CAP);
@@ -450,13 +455,13 @@ export function releaseButterfly(id) {
 /** Friendly meadow locals (snails, bees, dragonflies) share a tiny gift. */
 export function giftFromFriend(kind) {
   const recipes = {
-    snail: { leaves: 1 },
+    snail: { leaves: 1, bait: BAIT_SNAIL_GIFT },
     bee: { goldenNectar: 1 },
     dragonfly: { nectar: 1, leaves: 1 },
   };
   const recipe = recipes[kind];
   if (!recipe) return { ok: false };
-  const given = { nectar: 0, leaves: 0, goldenNectar: 0 };
+  const given = { nectar: 0, leaves: 0, goldenNectar: 0, bait: 0 };
   if (recipe.nectar) { state.nectar += recipe.nectar; given.nectar = recipe.nectar; }
   if (recipe.leaves) {
     const before = state.leaves;
@@ -468,6 +473,12 @@ export function giftFromFriend(kind) {
     state.goldenNectar = Math.min(9999, before + recipe.goldenNectar);
     given.goldenNectar = state.goldenNectar - before;
     if (given.goldenNectar) state.stats.goldenNectarGifted = (state.stats.goldenNectarGifted || 0) + given.goldenNectar;
+  }
+  if (recipe.bait) {
+    const before = state.bait;
+    state.bait = Math.min(BAIT_MAX, before + recipe.bait);
+    given.bait = state.bait - before;
+    if (given.bait) state.stats.baitGifted = (state.stats.baitGifted || 0) + given.bait;
   }
   state.stats.friendsGreeted = (state.stats.friendsGreeted || 0) + 1;
   notify('friend');
@@ -657,6 +668,15 @@ export function feedButterfly(id) {
 export function goldenNectarXp(dimension = state.dimension) {
   const dim = clampDimension(dimension);
   return GOLDEN_NECTAR_XP * 2 ** Math.min(dim - 1, 60);
+}
+
+/** Spend one Sweet Bait from the keeper's supply. */
+export function spendBait() {
+  if (state.bait <= 0) return { ok: false, reason: 'none' };
+  state.bait -= 1;
+  state.stats.baitUsed = (state.stats.baitUsed || 0) + 1;
+  notify('bait');
+  return { ok: true, remaining: state.bait };
 }
 
 export function feedGoldenNectar(id) {

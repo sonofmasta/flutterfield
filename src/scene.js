@@ -1100,7 +1100,7 @@ class FriendAgent {
       this.wild = {
         id, speciesId, rarity: this.species.rarity, level: this.level,
         variance: this.variance, seed: this.seed, stats, hp: stats.hp,
-        calmed: false, initial: true, tierIndex: 0, dimension,
+        calmed: false, baited: false, initial: true, tierIndex: 0, dimension,
       };
       this.radius += 0.25;
     }
