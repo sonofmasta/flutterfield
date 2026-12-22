@@ -18,13 +18,16 @@ const MOVE_META = {
 };
 
 export class Battle {
-  constructor(root, { player, wild, hooks = {}, friendly = false, opponentName = '' }) {
+  constructor(root, { player, wild, hooks = {}, friendly = false, opponentName = '', live = null }) {
     this.root = root;
     this.hooks = hooks;
     this.friendly = Boolean(friendly);
+    this.live = live || null;
     this.opponentName = cleanDuelName(opponentName) || 'A friend';
     this.playerBf = player;
     this.wild = wild;
+    this.liveOwnMove = null;
+    this.liveGuestMove = null;
     this.playerSpecies = SPECIES_BY_ID[player.speciesId];
     this.enemySpecies = SPECIES_BY_ID[wild.speciesId];
     this.playerRarity = RARITIES[this.playerSpecies.rarity];
@@ -65,14 +68,18 @@ export class Battle {
   // ---- DOM shell -----------------------------------------------------------
   open() {
     const enemyRankClass = `rarity-${this.wild.rarity}`;
+    const headingKicker = this.live ? 'Live Duel' : this.friendly ? 'Friend Duel' : 'Meadow Duel';
+    const headingStrong = this.live
+      ? `${escapeHtml(this.opponentName)} vs ${escapeHtml(this.live.ownName || 'You')}`
+      : this.friendly ? `${escapeHtml(this.opponentName)}'s Challenge` : 'Side-by-Side Showdown';
     this.root.innerHTML = `
       <div class="battle-screen ${enemyRankClass}" role="dialog" aria-modal="true" aria-label="${this.enemySpecies.name} duel">
         <canvas class="battle-canvas" id="battle-canvas"></canvas>
         <div class="battle-vignette"></div>
         <header class="battle-topbar">
           <div class="battle-heading">
-            <span class="battle-kicker">${this.friendly ? 'Friend Duel' : 'Meadow Duel'}</span>
-            <strong>${this.friendly ? `${escapeHtml(this.opponentName)}'s Challenge` : 'Side-by-Side Showdown'}</strong>
+            <span class="battle-kicker">${headingKicker}</span>
+            <strong>${headingStrong}</strong>
           </div>
           <div class="battle-round">Turn <span id="battle-round">1</span></div>
         </header>
@@ -126,6 +133,7 @@ export class Battle {
   _bindBattleEvents() {
     this.root.querySelector('#flee-btn').addEventListener('click', () => {
       if (this.busy || this.closed) return;
+      if (this.live) this.live.send?.({ type: 'forfeit' });
       sfx.close();
       this._finish({ outcome: 'flee' });
     });
@@ -291,10 +299,14 @@ export class Battle {
   // ---- flow ----------------------------------------------------------------
   async _intro() {
     this.setBusy(true);
-    this.say(formatQuip(pick(QUIPS.start), { a: this.player.name, d: this.enemy.name }), 'intro');
+    this.say(this.live
+      ? `Live duel! ${this.player.name} vs ${escapeHtml(this.opponentName)}'s ${this.enemy.name}.`
+      : formatQuip(pick(QUIPS.start), { a: this.player.name, d: this.enemy.name }), 'intro');
     await this.sleep(950);
     if (this.closed) return;
-    this.say(`Go, ${this.player.name}! Choose your move below.`, 'player');
+    this.say(this.live
+      ? 'Choose your move — your friend is choosing too!'
+      : `Go, ${this.player.name}! Choose your move below.`, 'player');
     this.setBusy(false);
   }
 
@@ -302,7 +314,108 @@ export class Battle {
     if (this.busy || this.closed) return;
     const move = this.player.moves[index];
     if (!move) return;
+    if (this.live) { this._onLiveMove(index); return; }
     this._takeTurn(index);
+  }
+
+  _onLiveMove(index) {
+    if (!this.live || this.closed || this.liveOwnMove != null) return;
+    this.liveOwnMove = index;
+    this.setBusy(true);
+    this.say(`Move locked in — waiting for ${escapeHtml(this.opponentName)}…`, 'info');
+    if (this.live.isHost) {
+      this._maybeResolveLiveTurn();
+    } else {
+      this.live.send?.({ type: 'move', index });
+    }
+  }
+
+  _maybeResolveLiveTurn() {
+    if (!this.live?.isHost || this.closed) return;
+    if (this.liveOwnMove == null || this.liveGuestMove == null) return;
+    const hostMove = this.liveOwnMove;
+    const guestMove = this.liveGuestMove;
+    this.liveOwnMove = null;
+    this.liveGuestMove = null;
+    const seed = (Math.floor(Math.random() * 0x7fffffff) + 1) >>> 0;
+    this.live.send?.({ type: 'turn', hostMove, guestMove, seed });
+    this._runLiveTurn(hostMove, guestMove, seed);
+  }
+
+  async _runLiveTurn(playerMoveIndex, enemyMoveIndex, seed) {
+    if (this.closed) return;
+    this.setBusy(true);
+    const playerMove = this.player.moves[playerMoveIndex];
+    const enemyMove = this.enemy.moves[enemyMoveIndex];
+    if (!playerMove || !enemyMove) return;
+    const pSpd = this.player.stats.spd;
+    const eSpd = this.enemy.stats.spd;
+    const playerFirst = pSpd === eSpd
+      ? Boolean(this.live?.isHost)
+      : pSpd > eSpd;
+    const order = playerFirst
+      ? [{ a: this.player, d: this.enemy, move: playerMove }, { a: this.enemy, d: this.player, move: enemyMove }]
+      : [{ a: this.enemy, d: this.player, move: enemyMove }, { a: this.player, d: this.enemy, move: playerMove }];
+    const rng = mulberry32(seed);
+    for (const step of order) {
+      if (this.closed) return;
+      const ended = await this._executeMove(step.a, step.d, step.move, rng);
+      if (ended) return;
+    }
+    this.liveOwnMove = null;
+    this.liveGuestMove = null;
+    this.round += 1;
+    this._updateHud();
+    this.say('Choose your next move — your friend is choosing too!', 'player');
+    this.setBusy(false);
+  }
+
+  /** Incoming live-duel DataChannel messages (turn plans, opponent moves, forfeits). */
+  handleLiveMessage(msg) {
+    if (this.closed || !this.live || !msg) return;
+    if (msg.type === 'move' && this.live.isHost) {
+      if (this.overlay && !this.overlay.hidden) return;
+      const idx = Number(msg.index);
+      if (!Number.isInteger(idx) || idx < 0 || idx >= this.enemy.moves.length) return;
+      this.liveGuestMove = idx;
+      this._maybeResolveLiveTurn();
+      return;
+    }
+    if (msg.type === 'turn' && !this.live.isHost) {
+      if (this.overlay && !this.overlay.hidden) return;
+      const guestMove = Number(msg.guestMove);
+      const hostMove = Number(msg.hostMove);
+      const seed = Number(msg.seed);
+      if (!Number.isInteger(guestMove) || !Number.isInteger(hostMove) || !Number.isFinite(seed)) return;
+      if (guestMove < 0 || guestMove >= this.player.moves.length || hostMove < 0 || hostMove >= this.enemy.moves.length) return;
+      this.liveOwnMove = null;
+      this._runLiveTurn(guestMove, hostMove, seed >>> 0);
+      return;
+    }
+    if (msg.type === 'forfeit') {
+      this._showLiveInterrupted(`${this.opponentName} left the live duel.`);
+    }
+  }
+
+  handleLiveDisconnect() {
+    this._showLiveInterrupted(`Connection to ${this.opponentName} was lost.`);
+  }
+
+  _showLiveInterrupted(message) {
+    if (this.closed || (this.overlay && !this.overlay.hidden)) return;
+    this.setBusy(true);
+    this.overlay.hidden = false;
+    this.overlay.innerHTML = `
+      <div class="duel-card defeat-card">
+        <div class="duel-ribbon">Duel ended</div>
+        <h2>Friend disconnected</h2>
+        <p class="duel-sub">${escapeHtml(message)}</p>
+        <div class="duel-actions"><button class="btn btn-primary" id="duel-done-btn" type="button">Back to the meadow</button></div>
+      </div>`;
+    this.overlay.querySelector('#duel-done-btn').addEventListener('click', () => {
+      sfx.click();
+      this._finish({ outcome: 'flee' });
+    });
   }
 
   _chooseEnemyMove() {
@@ -337,7 +450,7 @@ export class Battle {
   }
 
   /** Returns true if the battle ended. */
-  async _executeMove(attacker, defender, move) {
+  async _executeMove(attacker, defender, move, rng = null) {
     const attackerSide = attacker.isPlayer ? 'player' : 'enemy';
     const defenderSide = defender.isPlayer ? 'player' : 'enemy';
     this.say(`${attacker.name} used ${move.name}!`, attackerSide);
@@ -349,7 +462,7 @@ export class Battle {
     if (this.closed) return true;
 
     if (move.kind === 'attack') {
-      const res = computeDamage(attacker.bf, defender.bf, move, { atk: attacker.atkStage, def: attacker.defStage }, { atk: defender.atkStage, def: defender.defStage });
+      const res = computeDamage(attacker.bf, defender.bf, move, { atk: attacker.atkStage, def: attacker.defStage }, { atk: defender.atkStage, def: defender.defStage }, rng || Math.random);
       if (res.missed) {
         sfx.miss();
         this.anims[`${defenderSide}Dodge`] = 0.45;
@@ -376,7 +489,7 @@ export class Battle {
 
     if (move.kind === 'status') {
       await this.sleep(180);
-      if (Math.random() > move.acc) {
+      if ((rng || Math.random)() > move.acc) {
         sfx.miss();
         this.floater('Miss!', defenderSide, 'miss');
         this.say(formatQuip(pick(QUIPS.miss), { a: attacker.name, d: defender.name, move: move.name }), 'miss');
@@ -519,8 +632,10 @@ export class Battle {
       <div class="duel-card victory-card rarity-${this.wild.rarity}">
         <div class="duel-ribbon">Victory</div>
         <div class="duel-sparkles" aria-hidden="true">✦ ✧ ✦</div>
-        <h2>Friend duel won!</h2>
-        <p class="duel-sub">You bested ${owner}'s ${this.enemy.name} in a friendly showdown.</p>
+        <h2>${this.live ? 'Live duel won!' : 'Friend duel won!'}</h2>
+        <p class="duel-sub">${this.live
+          ? `You beat ${owner} in a real-time live duel!`
+          : `You bested ${owner}'s ${this.enemy.name} in a friendly showdown.`}</p>
         <div class="duel-rewards">
           <div class="reward-chip"><span class="reward-ico">🍯</span><div><small>Nectar</small><strong>+${rewards.nectarGain}</strong></div></div>
           <div class="reward-chip"><span class="reward-ico">⚡</span><div><small>Experience</small><strong>+${rewards.xpGain} XP</strong></div></div>
@@ -530,7 +645,9 @@ export class Battle {
         <div class="duel-actions">
           <button class="btn btn-primary" id="duel-return-btn" type="button">Back to the meadow</button>
         </div>
-        <p class="duel-fine">Friendly duel — ${owner}'s critter stayed safely in their own meadow.</p>
+        <p class="duel-fine">${this.live
+          ? `Live duel — ${owner} controlled their critter in real time.`
+          : `Friendly duel — ${owner}'s critter stayed safely in their own meadow.`}</p>
       </div>`;
     this.overlay.querySelector('#duel-return-btn').addEventListener('click', () => {
       sfx.click();
@@ -674,11 +791,15 @@ export class Battle {
     const foe = this.friendly
       ? `${escapeHtml(this.opponentName)}'s ${this.enemy.name}`
       : this.enemy.name;
+    const defeatTitle = this.live ? 'Live duel lost!' : 'Oh, dear!';
+    const defeatSub = this.live
+      ? `${this.player.name} needs a breather. ${foe} outplayed you in real time.`
+      : `${this.player.name} needs a breather. ${foe} was just too tough this time.`;
     this.overlay.innerHTML = `
       <div class="duel-card defeat-card">
         <div class="duel-ribbon">Defeated</div>
-        <h2>Oh, dear!</h2>
-        <p class="duel-sub">${this.player.name} needs a breather. ${foe} was just too tough this time.</p>
+        <h2>${defeatTitle}</h2>
+        <p class="duel-sub">${defeatSub}</p>
         <div class="duel-tip"><span>💡</span><p>Tip: rarer critters are stronger. Feed your dock nectar to restore energy, level up in easier duels, or come back with a rarer friend. Remember you can release unwanted adults to stay under the ${COLLECTION_MAX}-critter limit.</p></div>
         <div class="duel-actions"><button class="btn btn-primary" id="duel-done-btn" type="button">Back to the meadow</button></div>
       </div>`;

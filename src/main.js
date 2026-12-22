@@ -38,6 +38,7 @@ import {
 import {
   encodeTradeOffer, encodeTradeReturn, decodeTradeCode, buildTradeLink, sameTradeKeeper, tradeCritterMatches,
 } from './tradeLinks.js';
+import { LiveTransport, normalizeLiveCode } from './liveDuel.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -86,6 +87,7 @@ let pendingDuelChallenge = null;
 let pendingDuelError = false;
 let pendingTradeLink = null;
 let pendingTradeError = false;
+let liveSession = null;
 const els = {};
 
 // ===========================================================================
@@ -222,7 +224,8 @@ function init() {
       world, openEncounter, openAviary, openHelp, showToast, pickupCaterpillar, onTickerTick,
       collectHiddenPupa, greetFriend, releaseButterfly, noteWildRemoved, noteCaterpillarRemoved, notePupaRemoved, manageWildlife,
       openDimensions, renderDimensions, applyDimensionTheme, resetWildPopulation, travelToDimension,
-      openDuelModal, renderDuelModal, startFriendlyDuel,
+      openDuelModal, renderDuelModal, startFriendlyDuel, startLiveHost, startLiveJoin,
+      get liveSession() { return liveSession; },
       openTradeModal, renderTradeModal,
       get pendingDuelChallenge() { return pendingDuelChallenge; },
       get pendingTradeLink() { return pendingTradeLink; },
@@ -1415,6 +1418,12 @@ function startBattleFromEncounter(bfId) {
 // ===========================================================================
 function closeModal(silent = false) {
   stopActiveLoop();
+  if (activeModal?.type === 'duel' && activeModal.live?.session) {
+    const session = activeModal.live.session;
+    if (liveSession === session) liveSession = null;
+    session.destroy();
+    activeModal.live = null;
+  }
   activeModal = null;
   els.modalRoot.innerHTML = '';
   hidePrompt();
@@ -1539,9 +1548,11 @@ function openDuelModal(tab = 'share', challenge = null) {
   const dock = getDock();
   const companion = getCompanion();
   const shareId = companion && dock.some((b) => b.id === companion.id) ? companion.id : (dock[0]?.id || null);
+  const validTab = ['challenge', 'live'].includes(tab) ? tab : 'share';
   activeModal = {
-    type: 'duel', loop: null, tab: challenge ? 'challenge' : (tab === 'challenge' ? 'challenge' : 'share'),
+    type: 'duel', loop: null, tab: challenge ? 'challenge' : validTab,
     challenge: challenge || null, shareId, selectedId: null, pasteError: '', inputCode: '',
+    live: null, liveHostFighter: null, liveGuestFighter: null, liveJoinCode: '', liveError: '',
   };
   renderDuelModal();
 }
@@ -1658,9 +1669,9 @@ function renderDuelModal() {
   if (!activeModal || activeModal.type !== 'duel') return;
   const m = activeModal;
   const dock = getDock();
-  const tab = m.tab === 'challenge' ? 'challenge' : 'share';
+  const tab = ['challenge', 'live'].includes(m.tab) ? m.tab : 'share';
   m.tab = tab;
-  const body = tab === 'challenge' ? renderDuelChallenge(m, dock) : renderDuelShare(m, dock);
+  const body = tab === 'challenge' ? renderDuelChallenge(m, dock) : tab === 'live' ? renderDuelLive(m, dock) : renderDuelShare(m, dock);
   els.modalRoot.innerHTML = `
     <div class="modal-backdrop" data-backdrop>
       <div class="modal duel-modal" role="dialog" aria-modal="true" aria-label="Friend Duels">
@@ -1668,11 +1679,12 @@ function renderDuelModal() {
         <div class="duel-head">
           <div class="eyebrow">Play with friends anywhere</div>
           <h2>⚔️ Friend Duels</h2>
-          <p>Share a challenge link with someone — they can battle an AI copy of your champion from anywhere in the world. No server or sign-in needed.</p>
+          <p>Share a challenge link for an anytime CPU battle, or open <b> Live Duel</b> to fight a friend in real time — each keeper controlling their own critter. No account needed.</p>
         </div>
         <div class="tabs duel-tabs" role="tablist">
           <button class="tab-btn ${tab === 'share' ? 'active' : ''}" type="button" role="tab" aria-selected="${tab === 'share'}" data-duel-tab="share">🔗 Share a Challenge</button>
           <button class="tab-btn ${tab === 'challenge' ? 'active' : ''}" type="button" role="tab" aria-selected="${tab === 'challenge'}" data-duel-tab="challenge">⚔️ Battle a Friend${m.challenge ? ' <span>1</span>' : ''}</button>
+          <button class="tab-btn ${tab === 'live' ? 'active' : ''}" type="button" role="tab" aria-selected="${tab === 'live'}" data-duel-tab="live">🟢 Live Duel</button>
         </div>
         <div class="duel-body">${body}</div>
       </div>
@@ -1693,6 +1705,7 @@ function renderDuelModal() {
   $$('[data-close-modal]', backdrop).forEach((b) => b.addEventListener('click', () => { sfx.click(); closeModal(); }));
   $$('[data-duel-tab]', backdrop).forEach((b) => b.addEventListener('click', () => {
     if (!activeModal || activeModal.type !== 'duel' || activeModal.tab === b.dataset.duelTab) return;
+    if (activeModal.live) return;
     sfx.click();
     activeModal.tab = b.dataset.duelTab;
     activeModal.pasteError = '';
@@ -1742,6 +1755,361 @@ function renderDuelModal() {
     if (!activeModal || activeModal.type !== 'duel' || !activeModal.challenge) return;
     startFriendlyDuel(activeModal.challenge, activeModal.selectedId);
   });
+  $$('[data-live-host-fighter]', backdrop).forEach((b) => b.addEventListener('click', () => {
+    if (!activeModal || activeModal.type !== 'duel' || b.disabled) return;
+    sfx.click();
+    activeModal.liveHostFighter = b.dataset.liveHostFighter;
+    renderDuelModal();
+  }));
+  $$('[data-live-guest-fighter]', backdrop).forEach((b) => b.addEventListener('click', () => {
+    if (!activeModal || activeModal.type !== 'duel' || b.disabled) return;
+    sfx.click();
+    activeModal.liveGuestFighter = b.dataset.liveGuestFighter;
+    renderDuelModal();
+  }));
+  const liveCodeInput = $('#live-join-code', els.modalRoot);
+  if (liveCodeInput) {
+    liveCodeInput.addEventListener('input', () => {
+      if (!activeModal || activeModal.type !== 'duel') return;
+      const cleaned = liveCodeInput.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+      if (liveCodeInput.value !== cleaned) liveCodeInput.value = cleaned;
+      activeModal.liveJoinCode = cleaned;
+      const joinBtn = $('#live-join-btn', els.modalRoot);
+      if (joinBtn) {
+        const bf = activeModal.liveGuestFighter ? getButterfly(activeModal.liveGuestFighter) : null;
+        joinBtn.disabled = !(normalizeLiveCode(cleaned) && bf && bf.energy >= BATTLE_ENERGY);
+      }
+    });
+  }
+  $('#live-host-btn', backdrop)?.addEventListener('click', startLiveHost);
+  $('#live-join-btn', backdrop)?.addEventListener('click', startLiveJoin);
+  $('#live-copy-code', backdrop)?.addEventListener('click', () => {
+    if (!activeModal?.live?.code) return;
+    copyDuelText(activeModal.live.code, 'Room code');
+  });
+  $('[data-live-cancel]', backdrop)?.addEventListener('click', () => {
+    sfx.click();
+    closeModal();
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Live Friend Duels (real-time WebRTC)
+// ---------------------------------------------------------------------------
+function liveCritterPayload(bf) {
+  return {
+    speciesId: bf.speciesId,
+    level: Math.round(Number(bf.level) || 1),
+    variance: Number.isFinite(bf.variance) ? bf.variance : 1,
+    seed: Math.round(Number(bf.seed) || 1),
+  };
+}
+
+function sanitizeLiveCritter(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const sp = SPECIES_BY_ID[raw.speciesId];
+  if (!sp) return null;
+  const levelNum = Math.round(Number(raw.level));
+  if (!Number.isFinite(levelNum) || levelNum < 1) return null;
+  const varianceNum = Number(raw.variance);
+  const seedNum = Number(raw.seed);
+  return {
+    speciesId: sp.id,
+    level: Math.min(9999, levelNum),
+    variance: Number.isFinite(varianceNum) ? Math.max(0.5, Math.min(1.5, varianceNum)) : 1,
+    seed: Number.isFinite(seedNum) ? Math.max(1, Math.round(Math.abs(seedNum))) : 12345,
+  };
+}
+
+function liveErrorMessage(err, role) {
+  const type = err?.type || '';
+  if (type === 'peer-unavailable') return 'No open room with that code. Check the 6-character code and try again.';
+  if (type === 'invalid-code') return 'Enter the 6-character room code your friend shared.';
+  if (type === 'unavailable-id') return 'Could not reserve a room code. Please try creating a room again.';
+  if (type === 'network' || type === 'server-error' || type === 'socket-error' || type === 'socket-closed') {
+    return 'Could not reach the live matchmaking service. Check your internet connection and try again.';
+  }
+  if (type === 'webrtc') return 'Could not establish a direct connection with your friend (a firewall or network may be blocking WebRTC).';
+  if (type === 'browser-incompatible') return 'This browser does not support WebRTC live duels.';
+  return role === 'host'
+    ? 'Could not open the live room. Check your connection and try again.'
+    : 'Could not connect to that live room. Check the code and your connection.';
+}
+
+function renderDuelLive(m, dock) {
+  const errorHtml = m.liveError ? `<p class="duel-error">${escapeHtml(m.liveError)}</p>` : '';
+  if (m.live) {
+    const ls = m.live;
+    const bf = ls.fighterId ? getButterfly(ls.fighterId) : null;
+    const sp = bf ? getSpecies(bf) : null;
+    const isHost = ls.role === 'host';
+    return `<div class="live-room-panel">
+      <div class="live-room-eyebrow">${isHost ? '🔴 You are hosting' : '🟢 Joining live room'}</div>
+      <div class="live-code-wrap">
+        <span class="live-code" id="live-room-code">${escapeHtml(ls.code || '······')}</span>
+        ${isHost ? `<button class="btn btn-gold live-copy-code" id="live-copy-code" type="button" ${ls.code ? '' : 'disabled'}>Copy Code</button>` : ''}
+      </div>
+      <p class="duel-lede live-center">${isHost
+        ? 'Share this 6-character code with your friend. They open <b>⚔️ Friend Duels → 🟢 Live Duel</b>, enter the code, choose a fighter and join — the live battle starts automatically.'
+        : "Connecting to your friend's live room. Keep this window open — the battle starts as soon as the host is ready."}</p>
+      <p class="live-status" id="live-status" role="status">${escapeHtml(ls.status || 'Connecting…')}</p>
+      ${bf && sp ? `<p class="live-fighter-note">Your fighter: <b>${sp.art.icon} ${escapeHtml(sp.name)}</b> · Lv. ${bf.level} · ⚡ ${bf.energy}/100</p>` : ''}
+      ${errorHtml}
+      <div class="duel-actions-row">
+        <button class="btn btn-ghost live-cancel-btn" type="button" data-live-cancel>Cancel</button>
+      </div>
+    </div>`;
+  }
+  if (!dock.length) {
+    return `<div class="duel-empty">Your dock is empty! Move a critter into your dock from the Aviary first, then come back for a live duel.</div>`;
+  }
+  const ready = dock.find((b) => b.energy >= BATTLE_ENERGY);
+  if (!m.liveHostFighter || !dock.some((b) => b.id === m.liveHostFighter && b.energy >= BATTLE_ENERGY)) m.liveHostFighter = ready?.id || null;
+  if (!m.liveGuestFighter || !dock.some((b) => b.id === m.liveGuestFighter && b.energy >= BATTLE_ENERGY)) m.liveGuestFighter = ready?.id || null;
+  const hostBf = m.liveHostFighter ? getButterfly(m.liveHostFighter) : null;
+  const guestBf = m.liveGuestFighter ? getButterfly(m.liveGuestFighter) : null;
+  const hostReady = Boolean(hostBf && hostBf.energy >= BATTLE_ENERGY);
+  const guestReady = Boolean(guestBf && guestBf.energy >= BATTLE_ENERGY);
+  const codeOk = Boolean(normalizeLiveCode(m.liveJoinCode));
+  const cards = (attr, selected) => dock.map((b) => duelOwnedCard(b, b.id === selected, attr, b.energy < BATTLE_ENERGY ? 'Needs nectar' : '')).join('');
+  return `
+    <p class="duel-lede">Want to battle your friend for real? <b>Live Duel</b> connects both games directly over the internet — each keeper controls their own critter, picks a move each turn and sees the same battle unfold in real time. The CPU challenge links are still available in the other tabs for anytime battles.</p>
+    ${errorHtml}
+    <div class="live-panel">
+      <div class="live-panel-title"><span class="live-dot host"></span> Create a live room</div>
+      <p class="live-panel-sub">Pick your fighter, then share the 6-character room code with your friend.</p>
+      <div class="duel-fighter-grid">${cards('data-live-host-fighter', m.liveHostFighter)}</div>
+      <button class="btn btn-gold live-action-btn" id="live-host-btn" type="button" ${hostReady ? '' : 'disabled'}>
+        <span>🟢 Create Live Room</span><span class="btn-sub">${hostReady ? 'waits for one friend to join' : 'move a rested critter into your dock'}</span>
+      </button>
+    </div>
+    <div class="live-panel">
+      <div class="live-panel-title"><span class="live-dot guest"></span> Join a friend's room</div>
+      <p class="live-panel-sub">Enter the code your friend shared and choose your fighter.</p>
+      <label class="duel-field-label" for="live-join-code">Room code</label>
+      <input class="duel-copy-input live-code-input" id="live-join-code" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="6" placeholder="ABC123" value="${escapeHtml(m.liveJoinCode || '')}" aria-label="Live room code" />
+      <div class="duel-fighter-grid live-join-grid">${cards('data-live-guest-fighter', m.liveGuestFighter)}</div>
+      <button class="btn btn-primary live-action-btn" id="live-join-btn" type="button" ${(codeOk && guestReady) ? '' : 'disabled'}>
+        <span>🎮 Join Live Duel</span><span class="btn-sub">${codeOk ? (guestReady ? `costs ${BATTLE_ENERGY} energy · real-time battle` : 'move a rested critter into your dock') : "enter your friend's 6-character code"}</span>
+      </button>
+    </div>
+    <p class="duel-share-note">Live duels connect both browsers directly with WebRTC (using PeerJS's public signaling server) and need both players online with internet access. Dueling costs ${BATTLE_ENERGY} energy; wins earn nectar, XP and bond.</p>`;
+}
+
+function refreshLiveModal(m) {
+  if (activeModal === m && m.type === 'duel' && m.tab === 'live') renderDuelModal();
+}
+
+function setLiveStatus(m, text) {
+  if (m.live) m.live.status = text;
+  if (activeModal !== m) return;
+  const el = $('#live-status', els.modalRoot);
+  if (el) el.textContent = text;
+  else refreshLiveModal(m);
+}
+
+function failLiveModal(m, session, text) {
+  if (session) {
+    session.destroy();
+    if (liveSession === session) liveSession = null;
+  }
+  if (m) {
+    if (m.live?.session === session || !session) m.live = null;
+    if (activeModal === m && m.type === 'duel') {
+      m.liveError = text;
+      if (m.tab === 'live') renderDuelModal();
+    } else {
+      showToast(text, 'warn', '🟢');
+    }
+  } else {
+    showToast(text, 'warn', '🟢');
+  }
+}
+
+function startLiveHost() {
+  const m = activeModal;
+  if (!m || m.type !== 'duel' || m.tab !== 'live' || m.live) return;
+  const bf = m.liveHostFighter ? getButterfly(m.liveHostFighter) : null;
+  if (!bf || !state.dock.includes(bf.id) || bf.energy < BATTLE_ENERGY) {
+    m.liveError = `Pick a rested critter from your dock (at least ${BATTLE_ENERGY} energy).`;
+    renderDuelModal();
+    return;
+  }
+  m.liveError = '';
+  if (liveSession) { liveSession.destroy(); liveSession = null; }
+  const ls = {
+    role: 'host', code: '', status: 'Opening live room…', fighterId: bf.id,
+    session: null, opponentName: null, opponentCritter: null,
+  };
+  m.live = ls;
+  const session = new LiveTransport({
+    onCode: (code) => { ls.code = code; refreshLiveModal(m); },
+    onStatus: (text) => { setLiveStatus(m, text); },
+    onOpen: () => {
+      if (liveSession !== session) return;
+      const liveBf = getButterfly(ls.fighterId);
+      if (!liveBf) { failLiveModal(m, session, 'Your fighter is no longer in your dock.'); return; }
+      session.send({ type: 'live-hello', name: playerName || 'A keeper', critter: liveCritterPayload(liveBf) });
+      setLiveStatus(m, 'Friend connected! Syncing critters…');
+    },
+    onData: (msg) => handleLiveHandshake(m, ls, session, msg),
+    onClose: () => { if (liveSession === session) failLiveModal(m, session, 'Your friend disconnected before the duel started.'); },
+    onError: (err) => { if (liveSession === session) failLiveModal(m, session, liveErrorMessage(err, 'host')); },
+  });
+  ls.session = session;
+  liveSession = session;
+  session.host();
+  renderDuelModal();
+}
+
+function startLiveJoin() {
+  const m = activeModal;
+  if (!m || m.type !== 'duel' || m.tab !== 'live' || m.live) return;
+  const code = normalizeLiveCode(m.liveJoinCode);
+  if (!code) {
+    m.liveError = 'Enter the 6-character room code your friend shared.';
+    renderDuelModal();
+    return;
+  }
+  const bf = m.liveGuestFighter ? getButterfly(m.liveGuestFighter) : null;
+  if (!bf || !state.dock.includes(bf.id) || bf.energy < BATTLE_ENERGY) {
+    m.liveError = `Pick a rested critter from your dock (at least ${BATTLE_ENERGY} energy).`;
+    renderDuelModal();
+    return;
+  }
+  m.liveError = '';
+  if (liveSession) { liveSession.destroy(); liveSession = null; }
+  const ls = {
+    role: 'guest', code, status: `Connecting to room ${code}…`, fighterId: bf.id,
+    session: null, opponentName: null, opponentCritter: null,
+  };
+  m.live = ls;
+  const session = new LiveTransport({
+    onStatus: (text) => { setLiveStatus(m, text); },
+    onOpen: () => {
+      if (liveSession !== session) return;
+      const liveBf = getButterfly(ls.fighterId);
+      if (!liveBf) { failLiveModal(m, session, 'Your fighter is no longer in your dock.'); return; }
+      session.send({ type: 'live-hello', name: playerName || 'A keeper', critter: liveCritterPayload(liveBf) });
+      setLiveStatus(m, 'Connected — syncing critters with your friend…');
+    },
+    onData: (msg) => handleLiveHandshake(m, ls, session, msg),
+    onClose: () => { if (liveSession === session) failLiveModal(m, session, 'The live room closed before the duel started.'); },
+    onError: (err) => { if (liveSession === session) failLiveModal(m, session, liveErrorMessage(err, 'guest')); },
+  });
+  ls.session = session;
+  liveSession = session;
+  session.join(code);
+  renderDuelModal();
+}
+
+function handleLiveHandshake(m, ls, session, msg) {
+  if (!msg || typeof msg !== 'object' || liveSession !== session) return;
+  if (msg.type === 'live-hello') {
+    const critter = sanitizeLiveCritter(msg.critter);
+    if (!critter) { failLiveModal(m, session, 'Your friend sent an invalid critter.'); return; }
+    const oppName = cleanDuelName(msg.name) || 'A friend';
+    if (ls.role === 'host') {
+      if (ls.opponentCritter) return;
+      ls.opponentName = oppName;
+      ls.opponentCritter = critter;
+      const bf = ls.fighterId ? getButterfly(ls.fighterId) : null;
+      if (!bf || !state.dock.includes(bf.id) || bf.energy < BATTLE_ENERGY) {
+        session.send({ type: 'live-abort', reason: 'energy' });
+        failLiveModal(m, session, `${bf ? getSpecies(bf).name : 'Your fighter'} needs at least ${BATTLE_ENERGY} energy to duel.`);
+        return;
+      }
+      session.send({ type: 'live-begin' });
+      startLiveBattleFromModal(m, ls, session, true, oppName, critter);
+      return;
+    }
+    if (ls.role === 'guest') {
+      if (ls.opponentCritter) return;
+      ls.opponentName = oppName;
+      ls.opponentCritter = critter;
+      setLiveStatus(m, 'Connected to host — waiting for the battle to begin…');
+    }
+    return;
+  }
+  if (msg.type === 'live-begin' && ls.role === 'guest') {
+    if (!ls.opponentCritter || !ls.opponentName) {
+      failLiveModal(m, session, 'The host did not send a critter.');
+      return;
+    }
+    const bf = ls.fighterId ? getButterfly(ls.fighterId) : null;
+    if (!bf || !state.dock.includes(bf.id) || bf.energy < BATTLE_ENERGY) {
+      session.send({ type: 'live-abort', reason: 'energy' });
+      failLiveModal(m, session, `${bf ? getSpecies(bf).name : 'Your fighter'} needs at least ${BATTLE_ENERGY} energy to duel.`);
+      return;
+    }
+    startLiveBattleFromModal(m, ls, session, false, ls.opponentName, ls.opponentCritter);
+    return;
+  }
+  if (msg.type === 'live-abort') {
+    failLiveModal(m, session, msg.reason === 'energy'
+      ? 'Your friend does not have a rested fighter right now.'
+      : 'Your friend could not start the live duel.');
+  }
+}
+
+function startLiveBattleFromModal(m, ls, session, isHost, opponentName, opponentCritter) {
+  if (!m || activeModal !== m || activeBattle) return;
+  const bf = getButterfly(ls.fighterId);
+  if (!bf || !state.dock.includes(bf.id) || bf.energy < BATTLE_ENERGY) {
+    session.send({ type: 'live-abort', reason: 'energy' });
+    failLiveModal(m, session, `${bf ? getSpecies(bf).name : 'Your fighter'} needs at least ${BATTLE_ENERGY} energy to duel.`);
+    return;
+  }
+  sfx.unlock();
+  if (!spendBattleEnergy(bf.id)) {
+    session.send({ type: 'live-abort', reason: 'energy' });
+    failLiveModal(m, session, 'Could not start the duel — try again.');
+    return;
+  }
+  const wild = createWild(opponentCritter.speciesId, {
+    level: opponentCritter.level, variance: opponentCritter.variance, seed: opponentCritter.seed,
+    id: `live_${isHost ? 'host' : 'guest'}_${Date.now()}`,
+  });
+  wild.dimension = state.dimension;
+  stopActiveLoop();
+  activeModal = null;
+  els.modalRoot.innerHTML = '';
+  hidePrompt();
+  world.setInputEnabled(false);
+  closePopover(true);
+  world.pause();
+  ls.session = session;
+  const liveCtl = {
+    isHost,
+    ownName: playerName || 'A keeper',
+    opponentName,
+    send: (msg) => session.send(msg),
+  };
+  session.onCode = null;
+  session.onStatus = null;
+  session.onOpen = null;
+  session.onData = (msg) => {
+    if (msg?.type === 'live-abort') { activeBattle?.handleLiveDisconnect?.(); return; }
+    activeBattle?.handleLiveMessage?.(msg);
+  };
+  session.onClose = () => { activeBattle?.handleLiveDisconnect?.(); };
+  session.onError = () => { activeBattle?.handleLiveDisconnect?.(); };
+  activeBattle = new Battle(els.battleRoot, {
+    player: bf, wild, friendly: true, opponentName, live: liveCtl,
+    hooks: {
+      onExit: () => {
+        activeBattle = null;
+        if (liveSession === session) liveSession = null;
+        session.destroy();
+        world.resume();
+        if (started) world.setInputEnabled(true);
+        updateHUD();
+        renderDock();
+        setTimeout(flushEmergenceCelebrations, 360);
+      },
+    },
+  });
+  activeBattle.open();
 }
 
 async function copyDuelText(text, label, inputEl = null) {
@@ -2772,7 +3140,7 @@ function renderHelp() {
           <div class="help-card"><span class="help-ico">⚔️</span><div><h3>Send out a critter to duel</h3><p>In an encounter, choose <b>Send Out</b> instead of catching. Pick a fighter from your dock and duel side-by-side. Dueling costs ${BATTLE_ENERGY} energy; winning earns nectar, XP and calms the wild critter, boosting its catch chance by up to +34%.<br><br><b>Stats:</b> Vigor (HP), Attack, Guard (damage reduction), Swift (turn order) and <b>Evasion</b> — a chance to dodge an incoming attack outright, pitting the defender's Evasion against the attacker's Swift.</p></div></div>
           <div class="help-card"><span class="help-ico">🍯</span><div><h3>Feed your dock</h3><p>Tap a critter in your dock, then <b>Feed Nectar</b> (${FEED_COST} nectar): +${FEED_ENERGY} energy, +${FEED_XP} XP and +${FEED_BOND} bond. Tired critters (under ${BATTLE_ENERGY} energy) can't duel until fed. Feeding can trigger a level-up!<br><br><b>Golden Nectar ✨</b> is a special honey from <b>honeybees and dragonflies</b> — feed a drop to any critter for <b>+${goldenNectarXp(state.dimension)} XP</b> and +${GOLDEN_NECTAR_BOND} bond in Dimension ${clampDimension(state.dimension)}. Its XP <b>doubles each dimension</b> (+${GOLDEN_NECTAR_XP} in Dimension 1, +${GOLDEN_NECTAR_XP * 2} in Dimension 2, +${GOLDEN_NECTAR_XP * 4} in Dimension 3, ...). It costs no regular nectar, works even at full energy, and pauses at the dimension's level cap.</p></div></div>
           <div class="help-card"><span class="help-ico">🌌</span><div><h3>Endless dimensions</h3><p>When any critter reaches <b>Lv. ${DIMENSION_LEVEL_STEP}</b>, <b>Dimension 2</b> unlocks. Reach <b>Lv. ${DIMENSION_LEVEL_STEP * 2}</b> in Dimension 2 to unlock Dimension 3, then Lv. ${DIMENSION_LEVEL_STEP * 3} in Dimension 3, and so on forever. Every dimension has its own colour palette, wild critters <b>+${DIMENSION_LEVEL_STEP} levels</b> stronger, and a level cap of <b>Lv. ${DIMENSION_LEVEL_STEP} × dimension</b>. Travel any time from the <b>Dimension</b> button in the HUD.</p></div></div>
-          <div class="help-card"><span class="help-ico">⚔️</span><div><h3>Friend Duels</h3><p>Open the <b>⚔️</b> button in the HUD to share a challenge link or short code for any critter in your dock — bees, snails, dragonflies, butterflies or moths. Anyone who opens it picks a fighter from their own dock and battles an AI copy of your champion from anywhere in the world; no server or sign-in needed. Friendly duels cost ${BATTLE_ENERGY} energy and wins earn nectar, XP and bond.</p></div></div>
+          <div class="help-card"><span class="help-ico">⚔️</span><div><h3>Friend Duels</h3><p>Open the <b>⚔️</b> button in the HUD for two modes. <b>Share a Challenge / Battle a Friend</b> sends a link or code so anyone can battle an AI copy of your docked critter anytime. <b>🟢 Live Duel</b> creates a 6-character room code — your friend joins with the code and you fight in real time over WebRTC, each controlling your own critter and picking a move every turn. Live duels need both players online with internet access; both modes cost ${BATTLE_ENERGY} energy and wins earn nectar, XP and bond.</p></div></div>
           <div class="help-card"><span class="help-ico">🔁</span><div><h3>Friend Trades</h3><p>Open the <b>🔁</b> button in the HUD to trade critters with friends. Offer any docked critter and share the trade link/code; your friend opens it, picks one of their docked critters to give in return, and receives yours right away. They then get a return code — saved under the <b>📤 Returns</b> tab so it can't be lost — and you open it to hand over your offered critter, receive theirs and complete the swap. High-level traded critters immediately unlock matching dimensions. Trades preserve species, level, stats seed, XP, bond and energy, work at the ${COLLECTION_MAX}-critter cap, and need no server.</p></div></div>
           <div class="help-card"><span class="help-ico">🏡</span><div><h3>Dock of five, 100 collection &amp; Release</h3><p>Your dock holds five adults; extra catches wait in the aviary. The whole collection (dock + aviary) is capped at <b>${COLLECTION_MAX}</b> critters — catches and emergences pause at ${COLLECTION_MAX}/${COLLECTION_MAX} until you <b>Release</b> one from a card or dock popover. Released critters head back into the meadow and free a slot; releasing a full collection lets waiting chrysalises open right away.</p></div></div>
           <div class="help-card"><span class="help-ico">✨</span><div><h3>Set out a companion</h3><p>Use <b>Set Out</b> on a docked critter to have it flutter or crawl beside you in the meadow. Rare, Epic and Legendary species really do sparkle — the rarer they are, the stronger and sparklier.</p></div></div>
