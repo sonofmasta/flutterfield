@@ -20,6 +20,7 @@ export const FEED_ENERGY = 30;
 export const FEED_XP = 16;
 export const FEED_BOND = 5;
 export const GOLDEN_NECTAR_XP = 60;
+export const GOLDEN_NECTAR_DIMENSION_RATE = 1.2;
 export const GOLDEN_NECTAR_BOND = 2;
 export const GOLDEN_NECTAR_START = 1;
 export const BAIT_START = 3;
@@ -89,6 +90,12 @@ function profileKey(name) {
   return norm ? `${PROFILE_PREFIX}${encodeURIComponent(norm)}` : null;
 }
 
+/** Levels have no cap; keep only finite whole numbers from saves/trades. */
+function sanitizeCritterLevel(value, fallback = 1) {
+  const level = Math.round(Number(value));
+  return Number.isFinite(level) && level >= 1 ? level : fallback;
+}
+
 function sanitize(raw) {
   const base = defaults();
   if (!raw || typeof raw !== 'object') return base;
@@ -135,9 +142,9 @@ function sanitize(raw) {
       code: r.code,
       to: String(r.to ?? '').replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 24) || 'A friend',
       gaveSpeciesId: r.gaveSpeciesId,
-      gaveLevel: clamp(Math.round(r.gaveLevel) || 1, 1, MAX_CRITTER_LEVEL),
+      gaveLevel: sanitizeCritterLevel(r.gaveLevel),
       receivedSpeciesId: r.receivedSpeciesId,
-      receivedLevel: clamp(Math.round(r.receivedLevel) || 1, 1, MAX_CRITTER_LEVEL),
+      receivedLevel: sanitizeCritterLevel(r.receivedLevel),
       at: Number.isFinite(r.at) ? r.at : Date.now(),
     });
   }
@@ -150,7 +157,7 @@ function sanitize(raw) {
       id: String(b.id),
       speciesId: b.speciesId,
       rarity: species.rarity,
-      level: clamp(Math.round(b.level) || 1, 1, MAX_CRITTER_LEVEL),
+      level: sanitizeCritterLevel(b.level),
       xp: Math.max(0, Math.round(b.xp) || 0),
       energy: clamp(Number.isFinite(b.energy) ? Math.round(b.energy) : 85, 0, 100),
       bond: clamp(Number.isFinite(b.bond) ? Math.round(b.bond) : 5, 0, 100),
@@ -496,7 +503,7 @@ export function tradeCritters(giveId, incoming) {
     id: uid('b'),
     speciesId: sp.id,
     rarity: sp.rarity,
-    level: clamp(Math.round(incoming.level) || 1, 1, MAX_CRITTER_LEVEL),
+    level: sanitizeCritterLevel(incoming.level),
     xp: Math.max(0, Math.round(Number(incoming.xp) || 0)),
     energy: clamp(Number.isFinite(incoming.energy) ? Math.round(incoming.energy) : 85, 0, 100),
     bond: clamp(Number.isFinite(incoming.bond) ? Math.round(incoming.bond) : 5, 0, 100),
@@ -533,9 +540,9 @@ export function addTradeReturn(record) {
     code: record.code,
     to: String(record.to ?? 'A friend').replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 24) || 'A friend',
     gaveSpeciesId: record.gaveSpeciesId,
-    gaveLevel: clamp(Math.round(record.gaveLevel) || 1, 1, MAX_CRITTER_LEVEL),
+    gaveLevel: sanitizeCritterLevel(record.gaveLevel),
     receivedSpeciesId: record.receivedSpeciesId,
-    receivedLevel: clamp(Math.round(record.receivedLevel) || 1, 1, MAX_CRITTER_LEVEL),
+    receivedLevel: sanitizeCritterLevel(record.receivedLevel),
     at: Date.now(),
   };
   state.tradeReturns = [entry, ...state.tradeReturns.filter((r) => r.code !== entry.code)].slice(0, 30);
@@ -731,16 +738,19 @@ export function gainXp(bf, amount) {
   const oldLevel = bf.level;
   bf.xp += amount;
   let levelUps = 0;
-  // Dimensions have no level cap — critters can keep levelling in any
-  // dimension up to the save's technical maximum.
-  while (bf.level < MAX_CRITTER_LEVEL && bf.xp >= xpNeeded(bf.level)) {
+  // No level cap: keep consuming XP for as many levels as the gain covers.
+  while (bf.xp >= xpNeeded(bf.level)) {
     bf.xp -= xpNeeded(bf.level);
     bf.level += 1;
     levelUps += 1;
   }
-  if (bf.level >= MAX_CRITTER_LEVEL) bf.xp = Math.min(bf.xp, xpNeeded(bf.level));
   if (levelUps > 0) checkDimensionUnlocks();
   return { levelUps, oldLevel, newLevel: bf.level, atCap: bf.level >= MAX_CRITTER_LEVEL };
+}
+
+/** Regular feeding always grants the same XP in every dimension. */
+export function feedXp() {
+  return FEED_XP;
 }
 
 export function feedButterfly(id) {
@@ -754,22 +764,21 @@ export function feedButterfly(id) {
   bf.bond = Math.min(100, bf.bond + FEED_BOND);
   bf.fed += 1;
   state.stats.fed += 1;
-  const level = gainXp(bf, FEED_XP);
+  const xpGain = feedXp(state.dimension);
+  const level = gainXp(bf, xpGain);
   notify('feed');
-  return { ok: true, butterfly: bf, energyGained: bf.energy - before, ...level, xpGain: FEED_XP };
+  return { ok: true, butterfly: bf, energyGained: bf.energy - before, ...level, xpGain };
 }
 
 /**
- * Feed a critter a drop of Golden Nectar (gifted by honeybees): grants bonus
- * XP and a little bond without spending regular nectar or needing energy.
- */
-/**
- * XP granted by one drop of Golden Nectar in the given dimension. Each new
- * dimension doubles the previous dimension's reward: 60, 120, 240, 480...
+ * XP granted by one drop of Golden Nectar in the given dimension. Instead of
+ * doubling, the reward grows by 20% in each new dimension, so it still goes
+ * higher but less sharply: 60, 72, 86, 104, 124...
  */
 export function goldenNectarXp(dimension = state.dimension) {
   const dim = clampDimension(dimension);
-  return GOLDEN_NECTAR_XP * 2 ** Math.min(dim - 1, 60);
+  const raw = GOLDEN_NECTAR_XP * GOLDEN_NECTAR_DIMENSION_RATE ** (dim - 1);
+  return Number.isFinite(raw) ? Math.max(1, Math.round(raw)) : Number.MAX_SAFE_INTEGER;
 }
 
 /** Spend one Sweet Bait from the keeper's supply. */

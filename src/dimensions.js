@@ -2,12 +2,14 @@
 // Flutterfield — endless level-gated dimensions
 // ---------------------------------------------------------------------------
 // Every dimension adds +20 to wild-critter levels and has its own generated
-// colour palette. There is no level cap inside a dimension: raising any owned
-// critter by another 20 levels (Lv. 20, 40, 60, ...) unlocks the next
-// dimension, forever.
+// colour palette. There is no level cap: critters can keep levelling forever,
+// and every 20 levels on the highest critter unlocks the next dimension.
+// Golden Nectar is the one reward with special dimension scaling: it grows
+// 20% in each new dimension (60, 72, 86, 104, ...) instead of doubling.
+// Regular feeding and duel XP are unaffected by dimension.
 
 export const DIMENSION_LEVEL_STEP = 20;
-export const MAX_CRITTER_LEVEL = 9999;
+export const MAX_CRITTER_LEVEL = Number.POSITIVE_INFINITY;
 
 const DIMENSION_DEFS = [
   { name: 'Golden Meadow', hue: 34, icon: '🌼', blurb: 'The original sun-dappled meadow.' },

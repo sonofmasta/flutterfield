@@ -8,7 +8,6 @@ import { SPECIES } from './data.js';
 
 export const DUEL_LINK_VERSION = 1;
 export const DUEL_NAME_MAX = 24;
-const DUEL_LEVEL_MAX = 9999;
 
 export function cleanDuelName(raw) {
   return String(raw ?? '')
@@ -53,7 +52,8 @@ export function encodeDuelChallenge(name, critter) {
   if (!critter) return null;
   const speciesIndex = SPECIES.findIndex((sp) => sp.id === critter.speciesId);
   if (speciesIndex < 0) return null;
-  const level = Math.max(1, Math.min(DUEL_LEVEL_MAX, Math.round(Number(critter.level) || 1)));
+  const rawLevel = Math.round(Number(critter.level));
+  const level = Number.isFinite(rawLevel) && rawLevel >= 1 ? rawLevel : 1;
   const varianceRaw = Number.isFinite(critter.variance) ? critter.variance : 1;
   const variance = Math.max(0.5, Math.min(1.5, varianceRaw));
   const seed = Math.max(1, Math.round(Math.abs(Number(critter.seed) || 1)) % 100000000);
@@ -74,7 +74,7 @@ export function decodeDuelChallenge(raw) {
     if (!data || data.v !== DUEL_LINK_VERSION || !Array.isArray(data.c) || data.c.length !== 4) return null;
     const [speciesIndex, level, varianceMilli, seed] = data.c.map(Number);
     if (!Number.isInteger(speciesIndex) || speciesIndex < 0 || speciesIndex >= SPECIES.length) return null;
-    if (!Number.isFinite(level) || level < 1 || level > DUEL_LEVEL_MAX) return null;
+    if (!Number.isFinite(level) || level < 1) return null;
     if (!Number.isFinite(varianceMilli)) return null;
     const sp = SPECIES[speciesIndex];
     return {

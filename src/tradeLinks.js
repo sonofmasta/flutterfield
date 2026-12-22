@@ -10,12 +10,21 @@ import { SPECIES } from './data.js';
 import { cleanDuelName } from './duelLinks.js';
 
 export const TRADE_LINK_VERSION = 1;
-const TRADE_LEVEL_MAX = 9999;
 
 function clampInt(value, lo, hi, fallback) {
   const n = Number(value);
   if (!Number.isFinite(n)) return fallback;
   return Math.max(lo, Math.min(hi, Math.round(n)));
+}
+
+function sanitizeLevel(value) {
+  const n = Math.round(Number(value));
+  return Number.isFinite(n) && n >= 1 ? n : 1;
+}
+
+function sanitizeXp(value) {
+  const n = Math.round(Number(value));
+  return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
 function toBase64Url(text) {
@@ -45,12 +54,12 @@ function packCritter(critter) {
   if (!critter) return null;
   const speciesIndex = SPECIES.findIndex((sp) => sp.id === critter.speciesId);
   if (speciesIndex < 0) return null;
-  const level = clampInt(critter.level, 1, TRADE_LEVEL_MAX, 1);
+  const level = sanitizeLevel(critter.level);
   const variance = Number.isFinite(critter.variance)
     ? Math.max(0.5, Math.min(1.5, critter.variance))
     : 1;
   const seed = Math.max(1, Math.round(Math.abs(Number(critter.seed) || 1)) % 100000000);
-  const xp = clampInt(critter.xp, 0, 999999999, 0);
+  const xp = sanitizeXp(critter.xp);
   const bond = clampInt(critter.bond, 0, 100, 5);
   const energy = clampInt(critter.energy, 0, 100, 85);
   return [speciesIndex, level, Math.round(variance * 1000), seed, xp, bond, energy];
@@ -60,7 +69,7 @@ function unpackCritter(parts) {
   if (!Array.isArray(parts) || parts.length < 4) return null;
   const [speciesIndex, level, varianceMilli, seed, xp = 0, bond = 5, energy = 85] = parts.map(Number);
   if (!Number.isInteger(speciesIndex) || speciesIndex < 0 || speciesIndex >= SPECIES.length) return null;
-  if (!Number.isFinite(level) || level < 1 || level > TRADE_LEVEL_MAX) return null;
+  if (!Number.isFinite(level) || level < 1) return null;
   if (!Number.isFinite(varianceMilli) || !Number.isFinite(seed)) return null;
   const sp = SPECIES[speciesIndex];
   return {
@@ -69,7 +78,7 @@ function unpackCritter(parts) {
     level: Math.round(level),
     variance: Math.max(0.5, Math.min(1.5, Math.round(varianceMilli) / 1000)),
     seed: Math.max(1, Math.round(Math.abs(seed))),
-    xp: clampInt(xp, 0, 999999999, 0),
+    xp: sanitizeXp(xp),
     bond: clampInt(bond, 0, 100, 5),
     energy: clampInt(energy, 0,100, 85),
   };
@@ -113,7 +122,7 @@ export function decodeTradeCode(raw) {
       if (!Array.isArray(data.r) || data.r.length < 4) return null;
       const [speciesIndex, level, varianceMilli, seed] = data.r.map(Number);
       if (!Number.isInteger(speciesIndex) || speciesIndex < 0 || speciesIndex >= SPECIES.length) return null;
-      if (!Number.isFinite(level) || level < 1 || level > TRADE_LEVEL_MAX) return null;
+      if (!Number.isFinite(level) || level < 1) return null;
       if (!Number.isFinite(varianceMilli) || !Number.isFinite(seed)) return null;
       const sp = SPECIES[speciesIndex];
       return {
