@@ -9,6 +9,15 @@ import { Peer } from 'peerjs';
 export const LIVE_ROOM_PREFIX = 'fl-live-v1-';
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const LIVE_CODE_LENGTH = 6;
+const PEER_CONFIG = {
+  iceServers: [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun.cloudflare.com:3478' },
+  ],
+};
+const HOST_OPEN_TIMEOUT_MS = 14000;
+const JOIN_TIMEOUT_MS = 18000;
 
 export function normalizeLiveCode(raw) {
   const text = String(raw ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -38,9 +47,23 @@ export class LiveTransport {
     this.code = '';
     this.destroyed = false;
     this.connected = false;
+    this.timer = null;
+  }
+
+  _clearTimer() {
+    if (this.timer) { clearTimeout(this.timer); this.timer = null; }
+  }
+
+  _armTimeout(ms) {
+    this._clearTimer();
+    this.timer = setTimeout(() => {
+      if (this.destroyed || this.connected) return;
+      this.onError?.({ type: 'timeout' });
+    }, ms);
   }
 
   _dropPeer() {
+    this._clearTimer();
     const peer = this.peer;
     const conn = this.conn;
     this.peer = null;
@@ -55,15 +78,18 @@ export class LiveTransport {
     if (this.destroyed) return;
     this.role = 'host';
     this._dropPeer();
-    const code = randomCode();
-    this.code = code;
-    this.onCode?.(code);
+    this.code = '';
     this.onStatus?.('Opening live room…');
-    const peer = new Peer(`${LIVE_ROOM_PREFIX}${code}`, { debug: 0 });
+    const code = randomCode();
+    const peer = new Peer(`${LIVE_ROOM_PREFIX}${code}`, { debug: 0, config: PEER_CONFIG });
     this.peer = peer;
+    this._armTimeout(HOST_OPEN_TIMEOUT_MS);
     peer.on('open', () => {
       if (this.destroyed || this.peer !== peer) return;
-      this.onStatus?.(`Room ${code} is open — waiting for your friend to join…`);
+      this._clearTimer();
+      this.code = code;
+      this.onCode?.(code);
+      this.onStatus?.(`Room ${code} is ready — waiting for your friend to join…`);
     });
     peer.on('connection', (conn) => {
       if (this.destroyed || this.peer !== peer) { try { conn.close(); } catch (err) { /* ignore */ } return; }
@@ -76,7 +102,13 @@ export class LiveTransport {
         this.host(attempt + 1);
         return;
       }
+      this._clearTimer();
       this.onError?.(err);
+    });
+    peer.on('disconnected', () => {
+      if (this.destroyed || this.peer !== peer || this.connected) return;
+      this._clearTimer();
+      this.onError?.({ type: 'network' });
     });
   }
 
@@ -92,8 +124,9 @@ export class LiveTransport {
     this.code = code;
     this._dropPeer();
     this.onStatus?.(`Connecting to room ${code}…`);
-    const peer = new Peer(undefined, { debug: 0 });
+    const peer = new Peer(undefined, { debug: 0, config: PEER_CONFIG });
     this.peer = peer;
+    this._armTimeout(JOIN_TIMEOUT_MS);
     peer.on('open', () => {
       if (this.destroyed || this.peer !== peer) return;
       const conn = peer.connect(`${LIVE_ROOM_PREFIX}${code}`, { reliable: true });
@@ -101,8 +134,14 @@ export class LiveTransport {
     });
     peer.on('error', (err) => {
       if (this.destroyed || this.peer !== peer) return;
+      this._clearTimer();
       if (err?.type === 'peer-unavailable') this.onError?.({ type: 'not-found' });
       else this.onError?.(err);
+    });
+    peer.on('disconnected', () => {
+      if (this.destroyed || this.peer !== peer || this.connected) return;
+      this._clearTimer();
+      this.onError?.({ type: 'network' });
     });
     return true;
   }
@@ -111,6 +150,7 @@ export class LiveTransport {
     this.conn = conn;
     conn.on('open', () => {
       if (this.destroyed || this.conn !== conn) return;
+      this._clearTimer();
       this.connected = true;
       this.onStatus?.('Connected! Syncing your critters…');
       this.onOpen?.();
@@ -127,6 +167,7 @@ export class LiveTransport {
     });
     conn.on('error', (err) => {
       if (this.destroyed || this.conn !== conn) return;
+      this._clearTimer();
       this.onError?.(err);
     });
   }
@@ -144,6 +185,7 @@ export class LiveTransport {
   destroy() {
     if (this.destroyed) return;
     this.destroyed = true;
+    this._clearTimer();
     this.onCode = null;
     this.onStatus = null;
     this.onOpen = null;

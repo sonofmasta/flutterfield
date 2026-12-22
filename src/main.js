@@ -1826,6 +1826,7 @@ function liveErrorMessage(err, role) {
   if (type === 'peer-unavailable') return 'No open room with that code. Check the 6-character code and try again.';
   if (type === 'invalid-code') return 'Enter the 6-character room code your friend shared.';
   if (type === 'unavailable-id') return 'Could not reserve a room code. Please try creating a room again.';
+  if (type === 'timeout') return 'Timed out connecting to the live service. Check your internet connection, turn off VPN/ad-blockers if needed, and try again.';
   if (type === 'network' || type === 'server-error' || type === 'socket-error' || type === 'socket-closed') {
     return 'Could not reach the live matchmaking service. Check your internet connection and try again.';
   }
@@ -1837,7 +1838,9 @@ function liveErrorMessage(err, role) {
 }
 
 function renderDuelLive(m, dock) {
-  const errorHtml = m.liveError ? `<p class="duel-error">${escapeHtml(m.liveError)}</p>` : '';
+  const errorHtml = m.liveError
+    ? `<p class="duel-error">${escapeHtml(m.liveError)}</p><p class="duel-hint-fallback">Still stuck? Make sure both devices have internet (and try without VPN/ad-blockers), or use <b>🔗 Share a Challenge</b> for an anytime CPU battle.</p>`
+    : '';
   if (m.live) {
     const ls = m.live;
     const bf = ls.fighterId ? getButterfly(ls.fighterId) : null;
