@@ -1481,16 +1481,44 @@ kbd {
   .duel-copy-btn { width: 100%; }
 }
 
-/* Mobile: Friend Duel lives in the dock header so the HUD stays on one row */
-.dock-duel-btn { display: none; }
+/* Mobile: Friend Duel and Friend Trade live in the dock header so the HUD stays on one row */
+.dock-quick-actions { display: none; align-items: center; gap: 5px; margin-left: auto; }
+.dock-duel-btn, .dock-trade-btn { display: none; }
 @media (max-width: 760px) {
-  #duel-btn { display: none; }
-  .dock-duel-btn {
+  #duel-btn, #trade-btn { display: none; }
+  .dock-quick-actions { display: flex; }
+  .dock-duel-btn, .dock-trade-btn {
     display: inline-flex; align-items: center; gap: 5px; border: none; border-radius: 999px;
-    padding: 5px 10px; background: linear-gradient(135deg, #356347, #2a4d38); color: #fff7e8;
+    padding: 5px 9px; background: linear-gradient(135deg, #356347, #2a4d38); color: #fff7e8;
     font-family: var(--font-ui); font-size: 11px; font-weight: 700; cursor: pointer;
     box-shadow: 0 4px 10px rgba(33, 62, 43, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.18);
     flex-shrink: 0; white-space: nowrap;
   }
-  .dock-duel-btn:hover { filter: brightness(1.05); }
+  .dock-trade-btn { background: linear-gradient(135deg, #3a6b73, #254a51); }
+  .dock-duel-btn:hover, .dock-trade-btn:hover { filter: brightness(1.05); }
+}
+
+/* Friend Trades */
+.trade-result-panel { display: flex; flex-direction: column; gap: 10px; }
+.trade-result-badge {
+  align-self: center; padding: 5px 12px; border-radius: 99px;
+  background: linear-gradient(135deg, #dff2d9, #b9e0aa); color: #204c2d;
+  font-size: 11px; font-weight: 800; letter-spacing: 0.07em; text-transform: uppercase;
+}
+.trade-result-panel .duel-lede { margin: 0; text-align: center; }
+.trade-swap { display: grid; grid-template-columns: 1fr auto 1fr; align-items: stretch; gap: 8px; }
+.trade-side {
+  border-radius: 16px; border: 1.5px solid var(--rarity-border, rgba(44, 36, 51, 0.12));
+  background: linear-gradient(135deg, var(--rarity-soft, #f3f6ee), #fffdf8);
+  padding: 9px 11px; text-align: center; display: flex; flex-direction: column; gap: 2px;
+}
+.trade-side small { font-size: 9px; font-weight: 750; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-faint); }
+.trade-side strong { font-family: var(--font-display); font-size: 16px; font-weight: 650; line-height: 1.15; }
+.trade-side span { font-size: 10.5px; font-weight: 600; color: var(--ink-soft); }
+.trade-arrow { display: grid; place-items: center; font-size: 21px; color: var(--moss); font-weight: 700; }
+.trade-new-species { margin: 0; text-align: center; font-size: 11.5px; font-weight: 650; color: #2b6b45; }
+.trade-result-panel .duel-actions-row { margin-bottom: 0; }
+@media (max-width: 760px) {
+  .trade-swap { grid-template-columns: 1fr; }
+  .trade-arrow { transform: rotate(90deg); padding: 1px 0; }
 }

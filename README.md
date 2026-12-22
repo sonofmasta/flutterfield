@@ -6,7 +6,7 @@
 
 A cozy 3D critter-collecting game built with **Three.js** and vanilla JavaScript.
 
-Glide over a sun-dappled meadow, track down **40 real-life species** — 15 butterflies, 10 moths, plus 15 rare catchable bees, snails and dragonflies — pick up wiggly caterpillars and raise them through chrysalis/cocoon stages, spot hidden chrysalises tucked under trees and flowers, and say hello to snail, bee and dragonfly neighbours. Fill your **100-critter collection**, release extras to make room, feed your favourites (including **Golden Nectar** gifted by honeybees and dragonflies for bonus XP), scatter **Sweet Bait** to catch skittish bugs without a duel, set one out beside you — send your dock of five into gleeful side-by-side duels (or challenge friends anywhere with a **Friend Duel** link) — and unlock **endless higher-level dimensions** as your critters grow. Wild butterflies, moths, specials, caterpillars and hidden pupae keep regenerating, so the meadow never runs empty.
+Glide over a sun-dappled meadow, track down **40 real-life species** — 15 butterflies, 10 moths, plus 15 rare catchable bees, snails and dragonflies — pick up wiggly caterpillars and raise them through chrysalis/cocoon stages, spot hidden chrysalises tucked under trees and flowers, and say hello to snail, bee and dragonfly neighbours. Fill your **100-critter collection**, release extras to make room, feed your favourites (including **Golden Nectar** gifted by honeybees and dragonflies for bonus XP), scatter **Sweet Bait** to catch skittish bugs without a duel, set one out beside you — send your dock of five into gleeful side-by-side duels (or challenge and trade with friends anywhere via **Friend Duel** and **Friend Trade** links) — and unlock **endless higher-level dimensions** as your critters grow. Wild butterflies, moths, specials, caterpillars and hidden pupae keep regenerating, so the meadow never runs empty.
 
 ## Run it
 
@@ -57,6 +57,10 @@ Every dimension has its own generated colour palette (sky, clouds, fog, lights, 
 
 Open the **⚔️** button in the HUD to share a champion from your dock with anyone in the world. Pick a docked critter — a butterfly, moth, special bee, snail or dragonfly — and **Friend Duels** generates a compact **challenge link** (`#duel=…`) and short **challenge code** carrying only your keeper name and that critter's species, level, variance and seed. Send the link or code through any chat or forum; whoever opens it can enter their own keeper name, pick a fighter from their dock and duel an AI-controlled copy of your champion in the side-by-side battle theatre. A recipient already playing gets the challenge automatically after entering the meadow, or can paste a link/code under **⚔️ → Battle a Friend**. Friendly duels cost 15 energy and wins earn nectar, XP and bond; no critter is caught or calmed and no server, account or simultaneous online session is required. It works entirely from GitHub Pages, so it also supports fighting against people anywhere in the world who share their strong critters.
 
+### Friend Trades
+
+Open the **🔁** button in the HUD to swap critters with friends anywhere. Pick any critter in your dock — a butterfly, moth, special bee, snail or dragonfly — and **Friend Trades** generates a compact **trade link** (`#trade=…`) and short code carrying only your keeper name and that critter's species, level, variance, stats seed, XP, bond and energy. Send it to a friend; under **🔁 → Incoming Trade** they open the link, see your critter, pick one of their own docked critters to give in return and accept. They immediately receive yours and get a **return link/code** containing their critter plus a reference to yours. Send that back; when you open it, your offered critter is handed over and you receive theirs, completing the swap. Trades preserve species, level, stats, XP, bond and energy, work even when a collection is at the 100-critter cap (give one, receive one), and need no server, accounts or simultaneous online session. As with duels, codes are stateless — use each offer code with one friend; your critter stays yours until you open their return code.
+
 | Action | Control |
 | --- | --- |
 | Glide around the meadow | `W` `A` `S` `D` or arrow keys |
@@ -84,8 +88,9 @@ Open the **⚔️** button in the HUD to share a champion from your dock with an
 9. **Field Guide** — tracks seen/caught counts across all 40 species; discovering a species via its caterpillar, hidden pupa or wild special encounter reveals its adult card too.
 10. **Endless dimensions** — feed, duel and raise critters to level up. Hitting Lv. 20 unlocks Dimension 2, Lv. 40 in Dimension 2 unlocks Dimension 3, and every subsequent dimension adds another +20. Each dimension recolours the whole meadow and raises wild critter levels by +20; travel any time from the HUD **Dimension** button.
 11. **Friend Duels** — press **⚔️** in the HUD to pick a docked critter and generate a shareable **challenge link** or short code. Anyone around the world can open the link (or paste the code under the **Battle a Friend** tab), choose a fighter from their own dock and battle an AI copy of your champion. Wins earn nectar, XP and bond; the challenge carries only your keeper name and that critter's species, level, variance and seed, and works from static GitHub Pages with no server.
+12. **Friend Trades** — press **🔁** in the HUD to offer a docked critter as a trade link/code. A friend opens it under **Incoming Trade**, picks one of their own docked critters to give back, receives yours and gets a return link/code; open that to give your offered critter and receive theirs. Trades preserve level, stats, XP, bond and energy, work at the 100-critter cap, update the Field Guide, and need no server.
 
-Progress (collection, dock, companion, nursery, leaves, nectar, Golden Nectar, Sweet Bait, field guide, current and unlocked dimensions, stats including released/hidden finds/friends greeted, friendly duels, sound, graphics mode) is saved automatically in `localStorage` under your keeper name. Reset from **? → Reset meadow progress** (click twice to confirm) erases only that keeper's save, so the next visit with that name starts fresh and can pick a new starter butterfly.
+Progress (collection, dock, companion, nursery, leaves, nectar, Golden Nectar, Sweet Bait, field guide, current and unlocked dimensions, stats including released/hidden finds/friends greeted, friendly duels, trades, sound, graphics mode) is saved automatically in `localStorage` under your keeper name. Reset from **? → Reset meadow progress** (click twice to confirm) erases only that keeper's save, so the next visit with that name starts fresh and can pick a new starter butterfly.
 
 ## The cast
 
@@ -140,6 +145,7 @@ src/models.generated.js  auto-generated quantised mesh data (do not edit by hand
 src/art.js            procedural wing painter + caterpillar/chrysalis art (3D textures & 2D portraits)
 src/battle.js         2D duel theatre: canvas stage, animations, particles, turn logic, overlays
 src/duelLinks.js      Friend Duel challenge link/code encoding, decoding and HTML escaping
+src/tradeLinks.js     Friend Trade offer/return encoding, decoding and keeper/critter matching
 src/data.js           species, rarities, moves, caterpillar recipes, stat/damage formulas, quips
 src/dimensions.js     endless dimension thresholds, level caps and generated colour palettes
 src/state.js          save/load, 100-critter collection, release, dock, nursery, hidden finds, leaves, emergence, feeding, rewards, dimension unlocks

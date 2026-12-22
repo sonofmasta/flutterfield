@@ -66,6 +66,7 @@ function defaults() {
       raised: 0, caterpillars: 0, nurseryFeeds: 0,
       released: 0, foundChrysalises: 0, friendsGreeted: 0,
       goldenNectarFed: 0, goldenNectarGifted: 0, baitUsed: 0, baitGifted: 0,
+      traded: 0,
     },
   };
 }
@@ -450,6 +451,50 @@ export function releaseButterfly(id) {
   state.stats.released = (state.stats.released || 0) + 1;
   notify('release');
   return { ok: true, butterfly: bf };
+}
+
+/**
+ * Exchange one owned critter for an incoming critter from a trade code.
+ * Removing before adding keeps the collection at net-zero, so trades work
+ * even when the keeper is at the 100-critter cap.
+ */
+export function tradeCritters(giveId, incoming) {
+  const give = getButterfly(giveId);
+  if (!give) return { ok: false, reason: 'missing' };
+  const sp = SPECIES_BY_ID[incoming?.speciesId];
+  if (!sp) return { ok: false, reason: 'species' };
+  state.collection = state.collection.filter((b) => b.id !== giveId);
+  const di = state.dock.indexOf(giveId);
+  if (di >= 0) state.dock.splice(di, 1);
+  let companionCleared = false;
+  if (state.companionId === giveId) {
+    state.companionId = null;
+    companionCleared = true;
+    emit('companion:changed', { butterfly: null });
+  }
+  const bf = {
+    id: uid('b'),
+    speciesId: sp.id,
+    rarity: sp.rarity,
+    level: clamp(Math.round(incoming.level) || 1, 1, MAX_CRITTER_LEVEL),
+    xp: Math.max(0, Math.round(Number(incoming.xp) || 0)),
+    energy: clamp(Number.isFinite(incoming.energy) ? Math.round(incoming.energy) : 85, 0, 100),
+    bond: clamp(Number.isFinite(incoming.bond) ? Math.round(incoming.bond) : 5, 0, 100),
+    variance: Number.isFinite(incoming.variance) ? incoming.variance : 1,
+    seed: Number.isFinite(incoming.seed) ? Math.round(incoming.seed) : randInt(1, 9999999),
+    fed: 0,
+    caughtAt: Date.now(),
+  };
+  state.collection.push(bf);
+  const inDock = state.dock.length < DOCK_MAX;
+  if (inDock) state.dock.push(bf.id);
+  if (!state.dex[sp.id]) state.dex[sp.id] = { caught: 0, seen: 0 };
+  const isNewSpecies = state.dex[sp.id].caught === 0;
+  state.dex[sp.id].caught += 1;
+  state.dex[sp.id].seen = Math.max(1, state.dex[sp.id].seen);
+  state.stats.traded = (state.stats.traded || 0) + 1;
+  notify('trade');
+  return { ok: true, gave: give, received: bf, inDock, isNewSpecies, companionCleared };
 }
 
 /** Friendly meadow locals (snails, bees, dragonflies) share a tiny gift. */

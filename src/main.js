@@ -20,7 +20,7 @@ import {
   GOLDEN_NECTAR_XP, GOLDEN_NECTAR_BOND, BAIT_START,
   FEEDS_TO_PUPATE, CHRYSALIS_MS, FEED_LEAVES_COST, LEAVES_CAP, LEAVES_REGEN_MS, GRAPHICS_MODES, PLAYER_NAME_MAX,
   getDock, getReserve, getCompanion, getButterfly, markSeen, addCaught, addWildCaterpillar,
-  addFoundChrysalis, releaseButterfly, giftFromFriend,
+  addFoundChrysalis, releaseButterfly, giftFromFriend, tradeCritters,
   feedButterfly, feedGoldenNectar, feedCaterpillar, regenLeaves, processEmergence, getNurseryItem, nurseryCounts,
   toggleDock, toggleCompanion, spendBattleEnergy, discoveredCount, seenCount, resetGame, setSound,
   setGraphicsMode, xpInfo, canChooseStarter, grantStarterButterfly, goldenNectarXp, spendBait,
@@ -33,8 +33,11 @@ import {
 import { sfx } from './audio.js';
 import { Battle } from './battle.js';
 import {
-  encodeDuelChallenge, decodeDuelChallenge, buildDuelLink, escapeHtml,
+  encodeDuelChallenge, decodeDuelChallenge, buildDuelLink, cleanDuelName, escapeHtml,
 } from './duelLinks.js';
+import {
+  encodeTradeOffer, encodeTradeReturn, decodeTradeCode, buildTradeLink, sameTradeKeeper, tradeCritterMatches,
+} from './tradeLinks.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -81,6 +84,8 @@ let dimensionAlert = false;
 let lastCapToastAt = 0;
 let pendingDuelChallenge = null;
 let pendingDuelError = false;
+let pendingTradeLink = null;
+let pendingTradeError = false;
 const els = {};
 
 // ===========================================================================
@@ -123,11 +128,49 @@ function consumeDuelLinkFromLocation() {
   }
 }
 
+function clearTradeLinkFromAddress() {
+  try {
+    const url = new URL(location.href);
+    url.searchParams.delete('trade');
+    url.hash = '';
+    history.replaceState(null, '', `${url.pathname}${url.search}`);
+  } catch (err) { /* ignore malformed URLs */ }
+}
+
+function consumeTradeLinkFromLocation() {
+  try {
+    const rawTrade = location.hash || location.search || '';
+    if (!/[#?&]trade=/.test(rawTrade)) return false;
+    const decoded = decodeTradeCode(rawTrade);
+    if (!decoded) {
+      clearTradeLinkFromAddress();
+      pendingTradeError = true;
+      if (started) {
+        pendingTradeError = false;
+        showToast('That Friend Trade link was incomplete or damaged.', 'warn', '🔁');
+      }
+      return true;
+    }
+    if (started && !activeModal && !activeBattle) {
+      clearTradeLinkFromAddress();
+      showToast(`Friend Trade ${decoded.kind === 'return' ? 'completion' : 'offer'} from ${decoded.name || 'a friend'}!`, 'gold', '🔁');
+      openTradeModal('incoming', decoded);
+    } else {
+      // Keep the #trade=... address on the title screen so a refresh still works.
+      pendingTradeLink = decoded;
+    }
+    return true;
+  } catch (err) {
+    return false;
+  }
+}
+
 function init() {
   const lastPlayer = loadLastPlayer();
-  // A Friend Duel link/code can arrive as #duel=... or ?duel=... — hold the
-  // decoded challenge for after the keeper enters, then clean the address bar.
+  // Friend links arrive as #duel=... / #trade=... (or ?duel=/?trade=) — hold
+  // decoded payloads for after the keeper enters, then clean the address bar.
   consumeDuelLinkFromLocation();
+  consumeTradeLinkFromLocation();
   sfx.setEnabled(state.sound);
   Object.assign(els, {
     hud: $('#hud'), minimap: $('#minimap'), hints: $('#control-hints'), dock: $('#dock'),
@@ -180,7 +223,9 @@ function init() {
       collectHiddenPupa, greetFriend, releaseButterfly, noteWildRemoved, noteCaterpillarRemoved, notePupaRemoved, manageWildlife,
       openDimensions, renderDimensions, applyDimensionTheme, resetWildPopulation, travelToDimension,
       openDuelModal, renderDuelModal, startFriendlyDuel,
+      openTradeModal, renderTradeModal,
       get pendingDuelChallenge() { return pendingDuelChallenge; },
+      get pendingTradeLink() { return pendingTradeLink; },
       get dimensionAlert() { return dimensionAlert; },
       get state() { return state; }, get modal() { return activeModal; }, get battle() { return activeBattle; },
       get emergenceQueue() { return emergenceQueue; }, flushEmergenceCelebrations,
@@ -1761,6 +1806,383 @@ function startFriendlyDuel(challenge, bfId) {
   activeBattle.open();
 }
 
+// ===========================================================================
+// Friend Trades — shareable offer / return codes
+// ===========================================================================
+function openTradeModal(tab = 'offer', incoming = null) {
+  if (!started || activeModal || activeBattle) return;
+  closePopover(true);
+  hidePrompt();
+  world.setInputEnabled(false);
+  world.pause();
+  sfx.open();
+  const dock = getDock();
+  const companion = getCompanion();
+  const shareId = companion && dock.some((b) => b.id === companion.id) ? companion.id : (dock[0]?.id || null);
+  activeModal = {
+    type: 'trade', loop: null, tab: incoming ? 'incoming' : (tab === 'incoming' ? 'incoming' : 'offer'),
+    incoming: incoming || null, shareId, selectedId: null, pasteError: '', inputCode: '', result: null,
+  };
+  renderTradeModal();
+}
+
+function tradeCritterCardHTML(critter, titleHTML, noteText = '') {
+  const wild = createWild(critter.speciesId, {
+    level: critter.level, variance: critter.variance, seed: critter.seed, id: 'trade_preview',
+  });
+  const sp = getSpecies(wild), rarity = getRarity(wild), stats = getStats(wild);
+  const sparkles = rarity.sparkle > 0 ? rarity.sparkle * 4 : 0;
+  return `<div class="duel-challenge-card rarity-${wild.rarity}">
+    <div class="duel-challenge-portrait"><canvas data-trade-preview-species="${escapeHtml(sp.id)}" data-trade-preview-seed="${Number(critter.seed) || 1}" data-sparkles="${sparkles}"></canvas></div>
+    <div class="duel-challenge-info">
+      <div class="duel-challenge-owner">${titleHTML}</div>
+      <h3>${escapeHtml(sp.name)} <span class="duel-ch-tags"><span class="rarity-text rarity-${wild.rarity}">${rarity.name}</span> · Lv. ${wild.level}</span></h3>
+      <div class="duel-ch-stats">
+        <span><small>${STAT_LABELS.hp}</small><b>${stats.hp}</b></span>
+        <span><small>${STAT_LABELS.atk}</small><b>${stats.atk}</b></span>
+        <span><small>${STAT_LABELS.def}</small><b>${stats.def}</b></span>
+        <span><small>${STAT_LABELS.spd}</small><b>${stats.spd}</b></span>
+        <span><small>${STAT_LABELS.evasion}</small><b>${stats.evasion}</b></span>
+      </div>
+      ${noteText ? `<p class="duel-ch-note">${escapeHtml(noteText)}</p>` : ''}
+    </div>
+  </div>`;
+}
+
+function tradeShareHeadHTML(icon, label, keeper, critter) {
+  const sp = getSpecies(critter), rarity = getRarity(critter);
+  return `<span>${icon} ${label}</span><strong>${escapeHtml(keeper || 'A keeper')}'s ${escapeHtml(sp.name)} · Lv. ${critter.level}</strong><span class="rarity-text rarity-${critter.rarity || rarity.id}">${rarity.name}</span>`;
+}
+
+function renderTradeShare(m, dock) {
+  if (!dock.length) {
+    return `<div class="duel-empty">Your dock is empty! Move a critter into your dock from the Aviary first, then come back to offer a trade.</div>`;
+  }
+  if (!m.shareId || !dock.some((b) => b.id === m.shareId)) m.shareId = dock[0].id;
+  const bf = getButterfly(m.shareId) || dock[0];
+  const code = encodeTradeOffer(playerName || 'A keeper', bf);
+  const link = code ? buildTradeLink(code) : '';
+  return `
+    <p class="duel-lede">Pick a critter from your dock to offer. A friend opens your link and chooses one of their own critters to trade back — they receive yours right away, then send you a return code so you receive theirs and the swap completes.</p>
+    <div class="section-title">Your dock · pick a critter to offer</div>
+    <div class="duel-fighter-grid">${dock.map((b) => duelOwnedCard(b, b.id === bf.id, 'data-trade-share')).join('')}</div>
+    <div class="duel-share-panel">
+      <div class="duel-share-head">${tradeShareHeadHTML('🔁', 'Offering', playerName, bf)}</div>
+      <label class="duel-field-label" for="trade-link-input">Trade link — send this to a friend</label>
+      <div class="duel-copy-row">
+        <input class="duel-copy-input" id="trade-link-input" type="text" readonly value="${escapeHtml(link)}" aria-label="Trade link" />
+        <button class="btn btn-gold duel-copy-btn" type="button" data-trade-copy="link">Copy Link</button>
+      </div>
+      <label class="duel-field-label" for="trade-code-input">Or share the short trade code</label>
+      <div class="duel-copy-row">
+        <input class="duel-copy-input" id="trade-code-input" type="text" readonly value="${escapeHtml(code || '')}" aria-label="Trade code" />
+        <button class="btn btn-secondary duel-copy-btn" type="button" data-trade-copy="code">Copy Code</button>
+      </div>
+      <p class="duel-share-note">Trade codes carry only your keeper name and the critter's species, level, stats seed, XP, bond and energy. Use each code with one friend; your critter stays yours until you open their return code.</p>
+    </div>`;
+}
+
+function renderTradeIncoming(m, dock) {
+  const pasteForm = (withLabel) => `
+    <form class="duel-paste-form" id="trade-paste-form">
+      ${withLabel ? '<label class="duel-field-label" for="trade-paste-input">Friend trade link or code</label>' : ''}
+      <div class="duel-copy-row">
+        <input class="duel-copy-input" id="trade-paste-input" type="text" autocomplete="off" spellcheck="false" placeholder="Paste a #trade= link or short code" value="${escapeHtml(m.inputCode || '')}" />
+        <button class="btn btn-primary duel-copy-btn" type="submit">Load Trade</button>
+      </div>
+      ${m.pasteError ? `<p class="duel-error">${escapeHtml(m.pasteError)}</p>` : ''}
+    </form>`;
+  if (!m.incoming) {
+    return `
+      <p class="duel-lede">Paste a Friend Trade link or code to view an offer or finish a swap. Trade with friends anywhere — rare bees, snails, dragonflies, butterflies and moths all welcome!</p>
+      ${pasteForm(true)}
+      <div class="duel-empty duel-hint-box">No trade loaded yet. Ask a friend to open <b>🔁 Friend Trade → Trade Offer</b>, then paste their link or code here.</div>`;
+  }
+  const ch = m.incoming;
+  if (ch.kind === 'offer') {
+    const owner = escapeHtml(ch.name || 'A friend');
+    const isSelf = sameTradeKeeper(ch.name, playerName);
+    if (m.selectedId && !dock.some((b) => b.id === m.selectedId)) m.selectedId = null;
+    const selected = m.selectedId ? getButterfly(m.selectedId) : null;
+    const canAccept = Boolean(selected && !isSelf);
+    const picker = dock.length
+      ? `<div class="duel-fighter-grid">${dock.map((b) => duelOwnedCard(b, b.id === m.selectedId, 'data-trade-pick')).join('')}</div>`
+      : `<div class="duel-empty">Your dock is empty! Move a critter into your dock from the Aviary first so you have something to trade back.</div>`;
+    const subLine = selected
+      ? `Give ${getSpecies(selected).name} · receive ${getSpecies(ch.critter).name}`
+      : 'choose a critter to give';
+    return `
+      ${tradeCritterCardHTML(ch.critter, `🔁 Trade offer from <b>${owner}</b>`, 'Choose one of your docked critters below to give in return. You receive this critter now; then send the return code so they receive yours.')}
+      ${isSelf ? '<p class="duel-error">This is your own trade offer — send the link to a friend instead of opening it yourself.</p>' : ''}
+      <div class="section-title">Your critter to give</div>
+      ${picker}
+      <div class="duel-actions-row">
+        <button class="btn btn-gold btn-catch" id="trade-accept-offer-btn" type="button" ${canAccept ? '' : 'disabled'} title="${canAccept ? 'Accept this trade' : 'Pick a critter from your dock'}">
+          <span>🤝 Accept Trade</span>
+          <span class="btn-sub">${escapeHtml(subLine)}</span>
+        </button>
+      </div>
+      <details class="duel-other-code">
+        <summary>Use a different trade code</summary>
+        ${pasteForm(false)}
+      </details>`;
+  }
+  if (ch.kind === 'return') {
+    const owner = escapeHtml(ch.name || 'A friend');
+    const to = escapeHtml(ch.to || 'a keeper');
+    const nameMatches = sameTradeKeeper(ch.to, playerName);
+    const owned = nameMatches ? state.collection.find((b) => tradeCritterMatches(b, ch.ref)) : null;
+    const giveDisplay = owned || ch.ref;
+    const giveSp = getSpecies(giveDisplay);
+    const receiveSp = getSpecies(ch.critter);
+    let blockMsg = '';
+    if (!nameMatches) blockMsg = `This return code is for keeper ${to}, but you're playing as ${escapeHtml(playerName || 'a different keeper')}.`;
+    else if (!owned) blockMsg = `You no longer have your offered ${giveSp.name} (it may have been released or traded), so this trade can't be completed.`;
+    const canComplete = Boolean(nameMatches && owned);
+    return `
+      ${tradeCritterCardHTML(giveDisplay, `📥 Trade completion from <b>${owner}</b>`, 'Opening this completes your trade: you give your offered critter and receive theirs.')}
+      ${tradeCritterCardHTML(ch.critter, `🎁 You will receive <b>${owner}</b>'s critter`, `${owner} already received your critter and sent this return code back to complete the swap.`)}
+      ${blockMsg ? `<p class="duel-error">${blockMsg}</p>` : ''}
+      <div class="duel-actions-row">
+        <button class="btn btn-gold btn-catch" id="trade-complete-btn" type="button" ${canComplete ? '' : 'disabled'} title="${canComplete ? 'Complete this trade' : 'Cannot complete this trade'}">
+          <span>✅ Complete Trade</span>
+          <span class="btn-sub">${canComplete ? `Give your ${escapeHtml(giveSp.name)} · receive ${escapeHtml(receiveSp.name)}` : 'trade unavailable'}</span>
+        </button>
+      </div>
+      <details class="duel-other-code">
+        <summary>Use a different trade code</summary>
+        ${pasteForm(false)}
+      </details>`;
+  }
+  return `<div class="duel-empty">That trade code could not be read.</div>${pasteForm(true)}`;
+}
+
+function tradeSwapHTML(gave, received) {
+  const a = getSpecies(gave), b = getSpecies(received);
+  const ar = getRarity(gave), br = getRarity(received);
+  return `<div class="trade-swap">
+    <div class="trade-side rarity-${gave.rarity || ar.id}">
+      <small>You gave</small>
+      <strong>${a.art.icon} ${escapeHtml(a.name)}</strong>
+      <span>${ar.name} · Lv. ${gave.level}</span>
+    </div>
+    <span class="trade-arrow" aria-hidden="true">⇄</span>
+    <div class="trade-side rarity-${received.rarity || br.id}">
+      <small>You received</small>
+      <strong>${b.art.icon} ${escapeHtml(b.name)}</strong>
+      <span>${br.name} · Lv. ${received.level}</span>
+    </div>
+  </div>`;
+}
+
+function renderTradeResult(m) {
+  const res = m.result;
+  const owner = escapeHtml(res.ownerName || 'your friend');
+  if (res.type === 'accepted') {
+    return `<div class="trade-result-panel">
+      <div class="trade-result-badge">🤝 Trade accepted!</div>
+      <p class="duel-lede">You received <b>${escapeHtml(getSpecies(res.received).name)}</b> from ${owner}. One last step: send this return link or code back so ${owner} receives your ${escapeHtml(getSpecies(res.gave).name)} and completes the swap.</p>
+      ${tradeSwapHTML(res.gave, res.received)}
+      ${res.isNewSpecies ? '<p class="trade-new-species">📖 New species added to your Field Guide!</p>' : ''}
+      <div class="duel-share-panel">
+        <div class="duel-share-head"><span>🔁 Return to ${owner}</span><strong>${escapeHtml(getSpecies(res.gave).name)} · Lv. ${res.gave.level}</strong></div>
+        <label class="duel-field-label" for="trade-return-link-input">Return link — send this back to ${owner}</label>
+        <div class="duel-copy-row">
+          <input class="duel-copy-input" id="trade-return-link-input" type="text" readonly value="${escapeHtml(res.returnLink || '')}" aria-label="Return trade link" />
+          <button class="btn btn-gold duel-copy-btn" type="button" data-trade-copy="return-link">Copy Link</button>
+        </div>
+        <label class="duel-field-label" for="trade-return-code-input">Or share the short return code</label>
+        <div class="duel-copy-row">
+          <input class="duel-copy-input" id="trade-return-code-input" type="text" readonly value="${escapeHtml(res.returnCode || '')}" aria-label="Return trade code" />
+          <button class="btn btn-secondary duel-copy-btn" type="button" data-trade-copy="return-code">Copy Code</button>
+        </div>
+        <p class="duel-share-note">Keep this code safe! It's how ${owner} claims your critter and hands theirs over.</p>
+      </div>
+      <div class="duel-actions-row">
+        <button class="btn btn-primary" type="button" data-close-modal>Done — back to the meadow</button>
+      </div>
+    </div>`;
+  }
+  return `<div class="trade-result-panel">
+    <div class="trade-result-badge">🎉 Trade complete!</div>
+    <p class="duel-lede">You gave <b>${escapeHtml(getSpecies(res.gave).name)}</b> and received <b>${escapeHtml(getSpecies(res.received).name)}</b> from ${owner}. The trade is all wrapped up — enjoy your new critter!</p>
+    ${tradeSwapHTML(res.gave, res.received)}
+    ${res.isNewSpecies ? '<p class="trade-new-species">📖 New species added to your Field Guide!</p>' : ''}
+    <div class="duel-actions-row">
+      <button class="btn btn-primary" type="button" data-close-modal>Back to the meadow</button>
+    </div>
+  </div>`;
+}
+
+function acceptTradeOffer() {
+  const m = activeModal;
+  if (!m || m.type !== 'trade' || !m.incoming || m.incoming.kind !== 'offer') return;
+  const incoming = m.incoming;
+  if (sameTradeKeeper(incoming.name, playerName)) {
+    sfx.click();
+    showToast("That's your own trade offer — send the link to a friend instead.", 'warn', '🔁');
+    return;
+  }
+  const bf = m.selectedId ? getButterfly(m.selectedId) : null;
+  if (!bf || !state.dock.includes(bf.id)) {
+    sfx.click();
+    showToast('Pick a critter from your dock to give in return.', 'warn', '🔁');
+    return;
+  }
+  const gaveSnapshot = { ...bf };
+  const res = tradeCritters(bf.id, incoming.critter);
+  if (!res.ok) {
+    sfx.click();
+    showToast('Could not complete that trade.', 'warn', '🔁');
+    return;
+  }
+  const returnCode = encodeTradeReturn(playerName || 'A keeper', gaveSnapshot, incoming.name, incoming.critter);
+  const returnLink = returnCode ? buildTradeLink(returnCode) : '';
+  m.result = {
+    type: 'accepted', ownerName: incoming.name, gave: gaveSnapshot, received: res.received,
+    returnCode, returnLink, isNewSpecies: res.isNewSpecies,
+  };
+  sfx.levelUp();
+  sfx.pickup();
+  showToast(`Trade accepted! You received ${getSpecies(incoming.critter).name}. Send the return code to ${incoming.name}.`, 'gold', '🤝');
+  renderTradeModal();
+}
+
+function completeTradeReturn() {
+  const m = activeModal;
+  if (!m || m.type !== 'trade' || !m.incoming || m.incoming.kind !== 'return') return;
+  const ch = m.incoming;
+  if (!sameTradeKeeper(ch.to, playerName)) {
+    sfx.click();
+    showToast(`This return code is for keeper ${ch.to}.`, 'warn', '🔁');
+    renderTradeModal();
+    return;
+  }
+  const owned = state.collection.find((b) => tradeCritterMatches(b, ch.ref));
+  if (!owned) {
+    sfx.click();
+    showToast(`You no longer have the ${getSpecies(ch.ref).name} you offered for this trade.`, 'warn', '🔁');
+    renderTradeModal();
+    return;
+  }
+  const gaveSnapshot = { ...owned };
+  const res = tradeCritters(owned.id, ch.critter);
+  if (!res.ok) {
+    sfx.click();
+    showToast('Could not complete that trade.', 'warn', '🔁');
+    return;
+  }
+  m.result = {
+    type: 'completed', ownerName: ch.name, gave: gaveSnapshot, received: res.received, isNewSpecies: res.isNewSpecies,
+  };
+  sfx.levelUp();
+  sfx.pickup();
+  showToast(`Trade complete! You received ${getSpecies(ch.critter).name} from ${ch.name}.`, 'gold', '🎉');
+  renderTradeModal();
+}
+
+function renderTradeModal() {
+  if (!activeModal || activeModal.type !== 'trade') return;
+  const m = activeModal;
+  const dock = getDock();
+  let body = '';
+  let tabs = '';
+  if (m.result) {
+    body = renderTradeResult(m);
+  } else {
+    const tab = m.tab === 'incoming' ? 'incoming' : 'offer';
+    m.tab = tab;
+    body = tab === 'incoming' ? renderTradeIncoming(m, dock) : renderTradeShare(m, dock);
+    tabs = `<div class="tabs duel-tabs" role="tablist">
+      <button class="tab-btn ${tab === 'offer' ? 'active' : ''}" type="button" role="tab" aria-selected="${tab === 'offer'}" data-trade-tab="offer">🔁 Trade Offer</button>
+      <button class="tab-btn ${tab === 'incoming' ? 'active' : ''}" type="button" role="tab" aria-selected="${tab === 'incoming'}" data-trade-tab="incoming">📥 Incoming Trade${m.incoming ? ' <span>1</span>' : ''}</button>
+    </div>`;
+  }
+  els.modalRoot.innerHTML = `
+    <div class="modal-backdrop" data-backdrop>
+      <div class="modal duel-modal trade-modal" role="dialog" aria-modal="true" aria-label="Friend Trades">
+        <button class="modal-close" type="button" aria-label="Close friend trades" data-close-modal>×</button>
+        <div class="duel-head">
+          <div class="eyebrow">Share the meadow</div>
+          <h2>🔁 Friend Trades</h2>
+          <p>Swap critters with friends anywhere — offer one from your dock, share a trade link, and complete the swap with a return code. No server or sign-in needed.</p>
+        </div>
+        ${tabs}
+        <div class="duel-body">${body}</div>
+      </div>
+    </div>`;
+  $$('[data-duel-portrait]', els.modalRoot).forEach((c) => {
+    const bf = getButterfly(c.dataset.duelPortrait);
+    if (!bf) return;
+    renderPortrait(c, bf, { fill: 0.9, offsetY: -2, sparkles: Number(c.dataset.sparkles) || 0, time: 1.1 });
+  });
+  $$('[data-trade-preview-species]', els.modalRoot).forEach((c) => {
+    renderPortrait(c, { speciesId: c.dataset.tradePreviewSpecies, seed: Number(c.dataset.tradePreviewSeed) || 1 }, {
+      fill: 0.9, offsetY: -2, sparkles: Number(c.dataset.sparkles) || 0, time: 1.1,
+    });
+  });
+  const backdrop = $('[data-backdrop]', els.modalRoot);
+  backdrop.addEventListener('click', (e) => { if (e.target === backdrop) closeModal(); });
+  $$('[data-close-modal]', backdrop).forEach((b) => b.addEventListener('click', () => { sfx.click(); closeModal(); }));
+  $$('[data-trade-tab]', backdrop).forEach((b) => b.addEventListener('click', () => {
+    if (!activeModal || activeModal.type !== 'trade' || activeModal.tab === b.dataset.tradeTab || activeModal.result) return;
+    sfx.click();
+    activeModal.tab = b.dataset.tradeTab;
+    activeModal.pasteError = '';
+    renderTradeModal();
+  }));
+  $$('[data-trade-share]', backdrop).forEach((b) => b.addEventListener('click', () => {
+    if (!activeModal || activeModal.type !== 'trade') return;
+    sfx.click();
+    activeModal.shareId = b.dataset.tradeShare;
+    renderTradeModal();
+  }));
+  $$('[data-trade-pick]', backdrop).forEach((b) => b.addEventListener('click', () => {
+    if (!activeModal || activeModal.type !== 'trade' || b.disabled) return;
+    sfx.click();
+    activeModal.selectedId = b.dataset.tradePick;
+    renderTradeModal();
+  }));
+  const copyInputs = {
+    link: '#trade-link-input', code: '#trade-code-input',
+    'return-link': '#trade-return-link-input', 'return-code': '#trade-return-code-input',
+  };
+  const copyLabels = {
+    link: 'Trade link', code: 'Trade code', 'return-link': 'Return link', 'return-code': 'Return code',
+  };
+  $$('[data-trade-copy]', backdrop).forEach((b) => b.addEventListener('click', () => {
+    const which = b.dataset.tradeCopy;
+    const input = $(copyInputs[which] || '', els.modalRoot);
+    if (input) copyDuelText(input.value, copyLabels[which] || 'Code', input);
+  }));
+  const pasteForm = $('#trade-paste-form', backdrop);
+  if (pasteForm) {
+    pasteForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (!activeModal || activeModal.type !== 'trade') return;
+      const input = $('#trade-paste-input', pasteForm);
+      const raw = input?.value || '';
+      activeModal.inputCode = raw;
+      const decoded = decodeTradeCode(raw);
+      if (!decoded) {
+        activeModal.pasteError = 'That trade code or link could not be read — check it was copied completely.';
+        renderTradeModal();
+        return;
+      }
+      sfx.click();
+      activeModal.incoming = decoded;
+      activeModal.selectedId = null;
+      activeModal.tab = 'incoming';
+      activeModal.pasteError = '';
+      activeModal.inputCode = '';
+      activeModal.result = null;
+      renderTradeModal();
+    });
+  }
+  $('#trade-accept-offer-btn', backdrop)?.addEventListener('click', acceptTradeOffer);
+  $('#trade-complete-btn', backdrop)?.addEventListener('click', completeTradeReturn);
+}
+
 function openAviary(tab = 'aviary') {
   if (activeModal || activeBattle || !started) return;
   closePopover(true);
@@ -2262,6 +2684,7 @@ function renderHelp() {
           <div class="help-card"><span class="help-ico">🍯</span><div><h3>Feed your dock</h3><p>Tap a critter in your dock, then <b>Feed Nectar</b> (${FEED_COST} nectar): +${FEED_ENERGY} energy, +${FEED_XP} XP and +${FEED_BOND} bond. Tired critters (under ${BATTLE_ENERGY} energy) can't duel until fed. Feeding can trigger a level-up!<br><br><b>Golden Nectar ✨</b> is a special honey from <b>honeybees and dragonflies</b> — feed a drop to any critter for <b>+${goldenNectarXp(state.dimension)} XP</b> and +${GOLDEN_NECTAR_BOND} bond in Dimension ${clampDimension(state.dimension)}. Its XP <b>doubles each dimension</b> (+${GOLDEN_NECTAR_XP} in Dimension 1, +${GOLDEN_NECTAR_XP * 2} in Dimension 2, +${GOLDEN_NECTAR_XP * 4} in Dimension 3, ...). It costs no regular nectar, works even at full energy, and pauses at the dimension's level cap.</p></div></div>
           <div class="help-card"><span class="help-ico">🌌</span><div><h3>Endless dimensions</h3><p>When any critter reaches <b>Lv. ${DIMENSION_LEVEL_STEP}</b>, <b>Dimension 2</b> unlocks. Reach <b>Lv. ${DIMENSION_LEVEL_STEP * 2}</b> in Dimension 2 to unlock Dimension 3, then Lv. ${DIMENSION_LEVEL_STEP * 3} in Dimension 3, and so on forever. Every dimension has its own colour palette, wild critters <b>+${DIMENSION_LEVEL_STEP} levels</b> stronger, and a level cap of <b>Lv. ${DIMENSION_LEVEL_STEP} × dimension</b>. Travel any time from the <b>Dimension</b> button in the HUD.</p></div></div>
           <div class="help-card"><span class="help-ico">⚔️</span><div><h3>Friend Duels</h3><p>Open the <b>⚔️</b> button in the HUD to share a challenge link or short code for any critter in your dock — bees, snails, dragonflies, butterflies or moths. Anyone who opens it picks a fighter from their own dock and battles an AI copy of your champion from anywhere in the world; no server or sign-in needed. Friendly duels cost ${BATTLE_ENERGY} energy and wins earn nectar, XP and bond.</p></div></div>
+          <div class="help-card"><span class="help-ico">🔁</span><div><h3>Friend Trades</h3><p>Open the <b>🔁</b> button in the HUD to trade critters with friends. Offer any docked critter and share the trade link/code; your friend opens it, picks one of their docked critters to give in return, and receives yours right away. They then get a return code — open it to hand over your offered critter and receive theirs, completing the swap. Trades preserve species, level, stats seed, XP, bond and energy, work at the ${COLLECTION_MAX}-critter cap, and need no server.</p></div></div>
           <div class="help-card"><span class="help-ico">🏡</span><div><h3>Dock of five, 100 collection &amp; Release</h3><p>Your dock holds five adults; extra catches wait in the aviary. The whole collection (dock + aviary) is capped at <b>${COLLECTION_MAX}</b> critters — catches and emergences pause at ${COLLECTION_MAX}/${COLLECTION_MAX} until you <b>Release</b> one from a card or dock popover. Released critters head back into the meadow and free a slot; releasing a full collection lets waiting chrysalises open right away.</p></div></div>
           <div class="help-card"><span class="help-ico">✨</span><div><h3>Set out a companion</h3><p>Use <b>Set Out</b> on a docked critter to have it flutter or crawl beside you in the meadow. Rare, Epic and Legendary species really do sparkle — the rarer they are, the stronger and sparklier.</p></div></div>
           <div class="help-card wide"><span class="help-ico">🐛</span><div><h3>Caterpillars, hidden chrysalises &amp; meadow friends</h3><p>Every butterfly and moth starts life as a caterpillar! Pick up wiggly caterpillars near flower drifts (lime dots on the map), then feed them leaves in the <b>Nursery</b> — ${FEED_LEAVES_COST} leaves per meal, ${FEEDS_TO_PUPATE} meals to pupate into a jade chrysalis or silken cocoon. They open on their own about ${Math.round(CHRYSALIS_MS / 1000)}s later at a random level. Leaves regrow every ${Math.round(LEAVES_REGEN_MS / 1000)}s, up to ${LEAVES_CAP}. Special bees, snails &amp; dragonflies (diamond gems on the map) don't pass through a nursery — catch them wild!<br><br><b>Hidden pupae:</b> keep an eye out for a glint tucked under a tree, flower drift or leafy nook — a wild chrysalis or cocoon you can investigate with <kbd>E</kbd> and take to the Nursery (it's already pupated and emerges in roughly 15–25s).<br><br><b>Meadow friends:</b> get close to an ordinary garden snail 🐌, honeybee 🐝 or dragonfly 🐉 and press <kbd>E</kbd> to say hello. A snail shares a leaf and a pinch of <b>Sweet Bait</b> (+1 🍃 &amp; +1 🍬), a honeybee shares a drop of <b>Golden Nectar</b> (+1 ✨ — feed it to a critter for bonus XP), and a dragonfly brings nectar, a leaf and a drop of <b>Golden Nectar</b> (+1 🍯 &amp; +1 🍃 &amp; +1 ✨) — then each needs a short rest before another greeting.</p></div></div>
@@ -2283,6 +2706,7 @@ function renderHelp() {
           <span class="summary-pill">🏆 Duels won <strong>${state.stats.battlesWon}</strong></span>
           <span class="summary-pill">🍯 Feeds <strong>${state.stats.fed}</strong></span>
           <span class="summary-pill">✨ Golden Nectar fed <strong>${state.stats.goldenNectarFed || 0}</strong></span>
+          <span class="summary-pill">🔁 Trades <strong>${state.stats.traded || 0}</strong></span>
           <span class="summary-pill">🍬 Bait used <strong>${state.stats.baitUsed || 0}</strong></span>
           <span class="summary-pill">🐛 Raised <strong>${state.stats.raised || 0}</strong></span>
           <span class="summary-pill">✨ Hidden finds <strong>${state.stats.foundChrysalises || 0}</strong></span>
@@ -2506,6 +2930,10 @@ function bindStaticEvents() {
     if (!started || activeModal || activeBattle) return;
     openDuelModal();
   }));
+  $$('[data-open-trade]').forEach((b) => b.addEventListener('click', () => {
+    if (!started || activeModal || activeBattle) return;
+    openTradeModal();
+  }));
   $('#help-btn').addEventListener('click', () => { if (!started || activeModal || activeBattle) return; openHelp(); });
   $('#sound-btn').addEventListener('click', () => {
     sfx.unlock();
@@ -2565,7 +2993,7 @@ function bindStaticEvents() {
       if (activeBattle) return;
       if (activeModal) {
         if (activeModal.type === 'encounter' && activeModal.catching) return;
-        if (['help', 'aviary', 'result', 'encounter', 'caterpillar-result', 'pupa-result', 'emergence', 'dimensions', 'duel'].includes(activeModal.type)) closeModal();
+        if (['help', 'aviary', 'result', 'encounter', 'caterpillar-result', 'pupa-result', 'emergence', 'dimensions', 'duel', 'trade'].includes(activeModal.type)) closeModal();
       } else if (popoverId) {
         closePopover();
       }
@@ -2573,7 +3001,7 @@ function bindStaticEvents() {
   });
 
   window.addEventListener('resize', () => { positionPopover(); updateDockOffset(); });
-  window.addEventListener('hashchange', () => { consumeDuelLinkFromLocation(); });
+  window.addEventListener('hashchange', () => { consumeDuelLinkFromLocation(); consumeTradeLinkFromLocation(); });
 
   // Clicking outside the popover / dock closes the popover.
   document.addEventListener('pointerdown', (e) => {
@@ -2778,6 +3206,21 @@ function enterMeadow() {
     pendingDuelError = false;
     setTimeout(() => {
       if (started) showToast('That Friend Duel link was incomplete or damaged.', 'warn', '⚔️');
+    }, 1500);
+  }
+  if (pendingTradeLink) {
+    const incoming = pendingTradeLink;
+    pendingTradeLink = null;
+    setTimeout(() => {
+      if (!started || activeModal || activeBattle) return;
+      clearTradeLinkFromAddress();
+      showToast(`Friend Trade ${incoming.kind === 'return' ? 'completion' : 'offer'} from ${incoming.name || 'a friend'}!`, 'gold', '🔁');
+      openTradeModal('incoming', incoming);
+    }, 1300);
+  } else if (pendingTradeError) {
+    pendingTradeError = false;
+    setTimeout(() => {
+      if (started) showToast('That Friend Trade link was incomplete or damaged.', 'warn', '🔁');
     }, 1500);
   }
   setTimeout(() => {
