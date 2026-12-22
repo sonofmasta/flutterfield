@@ -560,6 +560,253 @@ class CompanionAgent {
 }
 
 // ---------------------------------------------------------------------------
+// Remote visitor — a friend's keeper + companion while visiting the meadow
+// ---------------------------------------------------------------------------
+class RemoteFriendAgent {
+  constructor(world) {
+    this.world = world;
+    this.name = '';
+    this.phase = rand(0, Math.PI * 2);
+    this.target = { x: 0, z: 0, yaw: 0 };
+    this.x = 0; this.z = 0; this.yaw = 0;
+    this.placed = false;
+    this.compRig = null;
+    this.compKey = '';
+    this.compOwnMats = [];
+    this.ownMats = [];
+    this.group = new THREE.Group();
+    this.group.rotation.order = 'YXZ';
+
+    const mat = (params) => {
+      const m = new THREE.MeshStandardMaterial(params);
+      this.ownMats.push(m);
+      return m;
+    };
+    const cloak = new THREE.Mesh(
+      new THREE.ConeGeometry(0.46, 1.18, 14),
+      mat({ color: '#2e5b44', emissive: '#173a2a', emissiveIntensity: 0.32, roughness: 0.72 }),
+    );
+    cloak.position.y = 0.68;
+    cloak.castShadow = true;
+    this.group.add(cloak);
+
+    const trim = new THREE.Mesh(
+      new THREE.TorusGeometry(0.39, 0.035, 6, 24),
+      mat({ color: '#f4c35a', emissive: '#b97916', emissiveIntensity: 0.3, roughness: 0.38, metalness: 0.35 }),
+    );
+    trim.rotation.x = Math.PI / 2;
+    trim.position.y = 0.12;
+    this.group.add(trim);
+
+    const head = new THREE.Mesh(
+      new THREE.SphereGeometry(0.23, 16, 12),
+      mat({ color: '#ffe1bc', emissive: '#e6b27a', emissiveIntensity: 0.12, roughness: 0.68 }),
+    );
+    head.position.y = 1.41;
+    head.castShadow = true;
+    this.group.add(head);
+
+    const eyeMat = mat({ color: '#26332a', emissive: '#101810', emissiveIntensity: 0.08, roughness: 0.35 });
+    for (const sx of [-0.075, 0.075]) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.034, 8, 6), eyeMat);
+      eye.position.set(sx, 1.44, 0.21);
+      this.group.add(eye);
+    }
+
+    const brim = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.42, 0.42, 0.06, 18),
+      mat({ color: '#f4c35a', emissive: '#c88a22', emissiveIntensity: 0.22, roughness: 0.58 }),
+    );
+    brim.position.y = 1.61;
+    this.group.add(brim);
+    const crown = new THREE.Mesh(
+      new THREE.ConeGeometry(0.27, 0.34, 12),
+      mat({ color: '#f4c35a', emissive: '#c88a22', emissiveIntensity: 0.22, roughness: 0.58 }),
+    );
+    crown.position.y = 1.79;
+    crown.castShadow = true;
+    this.group.add(crown);
+
+    const lanternMat = mat({ color: '#fff0b8', emissive: '#ffc94f', emissiveIntensity: 1.35, roughness: 0.3 });
+    const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.095, 12, 8), lanternMat);
+    lantern.position.set(0.46, 0.96, 0.12);
+    this.group.add(lantern);
+    this.lanternMat = lanternMat;
+    this.lanternLight = new THREE.PointLight('#ffd37a', 1.35, 6, 2);
+    this.lanternLight.position.set(0.46, 1.02, 0.16);
+    this.group.add(this.lanternLight);
+
+    const haloMat = new THREE.MeshBasicMaterial({
+      color: '#ffe39a', transparent: true, opacity: 0.62, side: THREE.DoubleSide,
+      depthWrite: false, blending: THREE.AdditiveBlending,
+    });
+    this.ownMats.push(haloMat);
+    this.halo = new THREE.Mesh(new THREE.RingGeometry(0.66, 0.86, 36), haloMat);
+    this.halo.rotation.x = -Math.PI / 2;
+    this.halo.position.y = 0.055;
+    this.group.add(this.halo);
+
+    this.nameCanvas = document.createElement('canvas');
+    this.nameCanvas.width = 512;
+    this.nameCanvas.height = 128;
+    this.nameTex = new THREE.CanvasTexture(this.nameCanvas);
+    this.nameTex.colorSpace = THREE.SRGBColorSpace;
+    this.nameMat = new THREE.SpriteMaterial({
+      map: this.nameTex, transparent: true, depthWrite: false, depthTest: false, fog: false,
+    });
+    this.nameSprite = new THREE.Sprite(this.nameMat);
+    this.nameSprite.scale.set(3.3, 0.83, 1);
+    this.nameSprite.position.set(0, 2.34, 0);
+    this.nameSprite.renderOrder = 12;
+    this.group.add(this.nameSprite);
+
+    world.scene.add(this.group);
+    this._drawName('A friend');
+  }
+
+  _drawName(name) {
+    const ctx = this.nameCanvas.getContext('2d');
+    const w = this.nameCanvas.width, h = this.nameCanvas.height;
+    ctx.clearRect(0, 0, w, h);
+    ctx.font = '700 46px "Outfit Variable", Outfit, "Trebuchet MS", sans-serif';
+    const maxText = 410;
+    const measured = ctx.measureText(name).width;
+    if (measured > maxText) ctx.font = `700 ${Math.max(26, Math.floor(46 * maxText / measured))}px "Outfit Variable", Outfit, "Trebuchet MS", sans-serif`;
+    const tw = Math.min(maxText, ctx.measureText(name).width);
+    const pw = Math.min(486, tw + 88), ph = 90;
+    const x = (w - pw) / 2, y = (h - ph) / 2;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(x, y, pw, ph, 45);
+    else ctx.rect(x, y, pw, ph);
+    ctx.fillStyle = 'rgba(29, 50, 37, 0.9)';
+    ctx.fill();
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = 'rgba(255, 236, 188, 0.9)';
+    ctx.stroke();
+    ctx.fillStyle = '#fff7e6';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(name, w / 2, h / 2 + 2);
+    this.nameTex.needsUpdate = true;
+  }
+
+  _disposeCompanion() {
+    if (this.compRig) {
+      this.world.scene.remove(this.compRig.group);
+      this.compRig.sparkles?.geometry.dispose();
+      this.compRig.sparkles?.material.dispose();
+      for (const m of this.compOwnMats) m.dispose?.();
+      this.compRig = null;
+      this.compOwnMats = [];
+    }
+  }
+
+  _setCompanion(comp) {
+    this._disposeCompanion();
+    if (!comp) return;
+    const sp = SPECIES_BY_ID[comp.speciesId];
+    if (!sp) return;
+    const special = sp.kind === 'snail' || sp.kind === 'dragonfly' || sp.kind === 'bee';
+    if (special) {
+      const rig = createSpecialRig(sp.id, {
+        maxAniso: this.world.maxAniso,
+        scale: sp.kind === 'snail' ? 1.5 : sp.kind === 'bee' ? 1.75 : 1.6,
+        variant: Math.abs(Math.round(comp.seed)) % 2,
+      });
+      this.compRig = rig;
+      this.compOwnMats = rig.mats || [];
+    } else {
+      this.compRig = createButterflyRig(sp.id, comp.seed, { maxAniso: this.world.maxAniso, extraScale: 1.04 });
+      this.compOwnMats = [];
+    }
+    this.compKind = sp.kind;
+    this.compSpecial = special;
+    this.compPhase = rand(0, Math.PI * 2);
+    this.compRig.group.position.set(this.x + 1.5, groundY(this.x + 1.5, this.z) + (special ? 0.05 : 2.0), this.z + 0.8);
+    this.world.scene.add(this.compRig.group);
+  }
+
+  setInfo(info) {
+    const x = clamp(Number(info.x) || 0, -BOUNDS_RADIUS, BOUNDS_RADIUS);
+    const z = clamp(Number(info.z) || 0, -BOUNDS_RADIUS, BOUNDS_RADIUS);
+    const yaw = Number.isFinite(Number(info.yaw)) ? Number(info.yaw) : 0;
+    this.target.x = x; this.target.z = z; this.target.yaw = yaw;
+    if (!this.placed) {
+      this.placed = true;
+      this.x = x; this.z = z; this.yaw = yaw;
+    }
+    const name = String(info.name || 'A friend').slice(0, 24);
+    if (name !== this.name) {
+      this.name = name;
+      this._drawName(name);
+    }
+    const raw = info.companion;
+    const comp = raw && SPECIES_BY_ID[raw.speciesId]
+      ? { speciesId: raw.speciesId, seed: Math.max(1, Math.round(Number(raw.seed) || 1)) }
+      : null;
+    const key = comp ? `${comp.speciesId}:${comp.seed}` : '';
+    if (key !== this.compKey) {
+      this.compKey = key;
+      this._setCompanion(comp);
+    }
+  }
+
+  update(dt, time) {
+    this.x = damp(this.x, this.target.x, 7, dt);
+    this.z = damp(this.z, this.target.z, 7, dt);
+    const dxT = this.target.x - this.x, dzT = this.target.z - this.z;
+    const yawTarget = Math.hypot(dxT, dzT) > 0.05 ? Math.atan2(dxT, dzT) : this.target.yaw;
+    this.yaw = dampAngle(this.yaw, yawTarget, 7, dt);
+    const gy = terrainHeight(this.x, this.z);
+    this.group.position.set(this.x, gy + 0.02 + Math.sin(time * 1.7 + this.phase) * 0.025, this.z);
+    this.group.rotation.y = this.yaw;
+    this.group.rotation.z = Math.sin(time * 1.25 + this.phase) * 0.016;
+    this.halo.scale.setScalar(1 + Math.sin(time * 2.1 + this.phase) * 0.06);
+    this.halo.rotation.z = time * 0.35;
+    this.lanternMat.emissiveIntensity = 1.25 + Math.sin(time * 3.1 + this.phase) * 0.25;
+    this.lanternLight.intensity = 1.25 + Math.sin(time * 3.1 + this.phase) * 0.25;
+
+    if (!this.compRig) return;
+    const cg = this.compRig.group;
+    const ca = time * 0.36 + this.compPhase;
+    const tx = this.x + Math.cos(ca) * 1.55;
+    const tz = this.z + Math.sin(ca) * 1.25;
+    const kind = this.compKind;
+    let ty;
+    if (kind === 'snail') ty = groundY(tx, tz) + 0.05;
+    else if (kind === 'bee') ty = Math.max(terrainHeight(tx, tz), WATER_Y) + 1.12 + Math.sin(time * 2.5 + this.compPhase) * 0.14;
+    else if (kind === 'dragonfly') ty = Math.max(WATER_Y + 1.0, terrainHeight(tx, tz) + 1.25) + Math.sin(time * 2.1 + this.compPhase) * 0.2;
+    else ty = groundY(tx, tz) + 1.98 + Math.sin(time * 1.9 + this.compPhase) * 0.22;
+    const oldX = cg.position.x, oldZ = cg.position.z;
+    cg.position.x = damp(oldX, tx, 4.2, dt);
+    cg.position.z = damp(oldZ, tz, 4.2, dt);
+    cg.position.y = damp(cg.position.y, ty, 4.2, dt);
+    const vx = cg.position.x - oldX, vz = cg.position.z - oldZ;
+    if (Math.hypot(vx, vz) > 0.001) cg.rotation.y = dampAngle(cg.rotation.y, Math.atan2(vx, vz), 6, dt);
+    if (kind === 'snail') {
+      cg.rotation.z = Math.sin(time * 2.1 + this.compPhase) * 0.03;
+    } else if (kind !== 'snail' && this.compRig.rightPivot) {
+      const glide = Math.sin(time * 0.55 + this.compPhase) > 0.82;
+      const flap = kind === 'bee'
+        ? 0.22 + Math.sin(time * 56 + this.compPhase) * 0.68
+        : kind === 'dragonfly'
+          ? 0.12 + Math.sin(time * 24 + this.compPhase) * 0.34
+          : (glide ? 0.46 : 0.26 + Math.sin(time * 6.6 + this.compPhase) * 0.8);
+      setRigFlap(this.compRig, flap);
+    }
+    if (this.world.doSparkles) updateRigSparkles(this.compRig, time, dt * (this.world.quality?.sparkleEvery || 1));
+  }
+
+  dispose() {
+    this._disposeCompanion();
+    this.world.scene.remove(this.group);
+    this.nameTex?.dispose();
+    this.nameMat?.dispose();
+    for (const m of this.ownMats) m.dispose?.();
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Wild caterpillars — tiny crawlers you can pick up and raise in the nursery
 // ---------------------------------------------------------------------------
 const _catGeoCache = new Map();
@@ -1380,6 +1627,7 @@ export class MeadowWorld {
     this.friends = new Map();
     this.nooks = [];
     this.companion = null;
+    this.remoteFriend = null;
     this.hovered = null;
     this.nearest = null;
     this.nearestKind = null;
@@ -2644,6 +2892,18 @@ export class MeadowWorld {
     }
   }
 
+  /** Show (or move/update) a remote friend visiting the meadow. */
+  setRemoteFriend(info) {
+    if (!this.remoteFriend) this.remoteFriend = new RemoteFriendAgent(this);
+    this.remoteFriend.setInfo(info);
+  }
+
+  clearRemoteFriend() {
+    if (!this.remoteFriend) return;
+    this.remoteFriend.dispose();
+    this.remoteFriend = null;
+  }
+
   randomFlowerNear(x, z, radius, homeRadius) {
     const cands = [];
     const r2 = Math.max(radius * radius, homeRadius * homeRadius);
@@ -2695,6 +2955,9 @@ export class MeadowWorld {
       focusX: this.focus.x, focusZ: this.focus.z, yaw: this.yaw, pitch: this.pitch, dist: this.dist,
       wilds, caterpillars, specials, friends,
       companion: this.companion ? { x: this.companion.group.position.x, z: this.companion.group.position.z, rarity: this.companion.bf.rarity } : null,
+      remote: this.remoteFriend && this.remoteFriend.placed
+        ? { x: this.remoteFriend.group.position.x, z: this.remoteFriend.group.position.z, name: this.remoteFriend.name }
+        : null,
     };
   }
 
@@ -3103,6 +3366,7 @@ export class MeadowWorld {
     if (this.hiddenPupae.size) for (const a of this.hiddenPupae.values()) a.update(dt, t);
     if (this.friends.size) for (const a of this.friends.values()) a.update(dt, t);
     if (this.companion) this.companion.update(dt, t);
+    if (this.remoteFriend) this.remoteFriend.update(dt, t);
     this._updateInteractions(t);
     this.sky.position.copy(this.camera.position).setY(0);
 

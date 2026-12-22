@@ -1481,13 +1481,13 @@ kbd {
   .duel-copy-btn { width: 100%; }
 }
 
-/* Mobile: Friend Duel and Friend Trade live in the dock header so the HUD stays on one row */
+/* Mobile: Friend Duel, Friend Trade and Meadow Visit live in the dock header so the HUD stays on one row */
 .dock-quick-actions { display: none; align-items: center; gap: 5px; margin-left: auto; }
-.dock-duel-btn, .dock-trade-btn { display: none; }
+.dock-duel-btn, .dock-trade-btn, .dock-coop-btn { display: none; }
 @media (max-width: 760px) {
-  #duel-btn, #trade-btn { display: none; }
+  #duel-btn, #trade-btn, #coop-btn { display: none; }
   .dock-quick-actions { display: flex; }
-  .dock-duel-btn, .dock-trade-btn {
+  .dock-duel-btn, .dock-trade-btn, .dock-coop-btn {
     display: inline-flex; align-items: center; gap: 5px; border: none; border-radius: 999px;
     padding: 5px 9px; background: linear-gradient(135deg, #356347, #2a4d38); color: #fff7e8;
     font-family: var(--font-ui); font-size: 11px; font-weight: 700; cursor: pointer;
@@ -1495,7 +1495,50 @@ kbd {
     flex-shrink: 0; white-space: nowrap;
   }
   .dock-trade-btn { background: linear-gradient(135deg, #3a6b73, #254a51); }
-  .dock-duel-btn:hover, .dock-trade-btn:hover { filter: brightness(1.05); }
+  .dock-coop-btn { background: linear-gradient(135deg, #7b5a9c, #4e386b); }
+  .dock-duel-btn:hover, .dock-trade-btn:hover, .dock-coop-btn:hover { filter: brightness(1.05); }
+}
+
+/* Meadow Visits (live co-op) */
+.coop-pill {
+  position: fixed; top: 86px; left: 50%; transform: translateX(-50%); z-index: 34;
+  display: inline-flex; align-items: center; gap: 7px; padding: 7px 14px;
+  border-radius: 999px; border: 1.5px solid rgba(255, 236, 188, 0.8);
+  background: rgba(29, 50, 37, 0.9); color: #fff7e6;
+  font-family: var(--font-ui); font-size: 12px; font-weight: 700; cursor: pointer;
+  box-shadow: 0 10px 24px rgba(20, 32, 22, 0.28);
+  transition: transform 0.16s ease, background 0.16s ease;
+}
+.coop-pill[hidden] { display: none; }
+.coop-pill:hover { transform: translateX(-50%) translateY(-1px); background: rgba(38, 68, 49, 0.96); }
+.coop-pill-dot { width: 8px; height: 8px; border-radius: 50%; background: #8ee6a8; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.2), 0 0 9px rgba(142, 230, 168, 0.8); }
+.coop-pill.is-guest .coop-pill-dot { background: #ffd27a; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.2), 0 0 9px rgba(255, 210, 122, 0.85); }
+.coop-panels { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.coop-room-panel .live-code-wrap { margin-bottom: 10px; }
+.coop-status-card {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  border-radius: 16px; padding: 11px 13px; margin-bottom: 10px;
+  background: linear-gradient(135deg, rgba(226, 244, 230, 0.9), rgba(255, 253, 248, 0.85));
+  border: 1.5px solid rgba(53, 99, 71, 0.16); text-align: left;
+}
+.coop-status-card strong { display: block; font-family: var(--font-display); font-size: 17px; font-weight: 650; color: var(--ink); }
+.coop-status-card small { display: block; margin-top: 2px; font-size: 11px; color: var(--ink-soft); line-height: 1.35; }
+.coop-panels .live-panel { margin-bottom: 0; text-align: left; }
+.coop-code-row { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; margin: 4px 0 8px; }
+.coop-panels .live-panel-sub { margin-bottom: 8px; }
+.coop-join-row { display: flex; gap: 7px; align-items: stretch; margin-bottom: 8px; }
+.coop-join-row .live-code-input { flex: 1; width: auto; margin-bottom: 0; }
+.coop-leave-btn { width: 100%; margin-top: 6px; padding: 10px 12px; font-size: 13px; }
+.coop-visit-note {
+  margin: 0 0 8px; padding: 8px 10px; border-radius: 12px;
+  background: rgba(247, 210, 119, 0.18); border: 1px solid rgba(210, 160, 55, 0.25);
+  font-size: 11.5px; line-height: 1.45; color: var(--ink-soft);
+}
+@media (max-width: 760px) {
+  .coop-panels { grid-template-columns: 1fr; }
+  .coop-pill { top: 66px; font-size: 11px; padding: 6px 11px; }
+  .coop-join-row { flex-direction: column; }
+  .coop-join-row .live-action-btn { width: 100%; }
 }
 
 /* Friend Trades */

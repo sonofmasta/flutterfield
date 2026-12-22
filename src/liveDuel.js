@@ -7,6 +7,7 @@
 import { Peer } from 'peerjs';
 
 export const LIVE_ROOM_PREFIX = 'fl-live-v1-';
+export const COOP_ROOM_PREFIX = 'fl-coop-v1-';
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const LIVE_CODE_LENGTH = 6;
 const PEER_CONFIG = {
@@ -35,6 +36,7 @@ function randomCode() {
 
 export class LiveTransport {
   constructor(callbacks = {}) {
+    this.prefix = callbacks.prefix || LIVE_ROOM_PREFIX;
     this.onCode = callbacks.onCode || null;
     this.onStatus = callbacks.onStatus || null;
     this.onOpen = callbacks.onOpen || null;
@@ -81,7 +83,7 @@ export class LiveTransport {
     this.code = '';
     this.onStatus?.('Opening live room…');
     const code = randomCode();
-    const peer = new Peer(`${LIVE_ROOM_PREFIX}${code}`, { debug: 0, config: PEER_CONFIG });
+    const peer = new Peer(`${this.prefix}${code}`, { debug: 0, config: PEER_CONFIG });
     this.peer = peer;
     this._armTimeout(HOST_OPEN_TIMEOUT_MS);
     peer.on('open', () => {
@@ -129,7 +131,7 @@ export class LiveTransport {
     this._armTimeout(JOIN_TIMEOUT_MS);
     peer.on('open', () => {
       if (this.destroyed || this.peer !== peer) return;
-      const conn = peer.connect(`${LIVE_ROOM_PREFIX}${code}`, { reliable: true });
+      const conn = peer.connect(`${this.prefix}${code}`, { reliable: true });
       this._bind(conn);
     });
     peer.on('error', (err) => {

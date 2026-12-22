@@ -54,6 +54,7 @@
           <div><span class="res-label">Aviary</span><strong><span id="caught-count">0</span><small id="collection-cap"> / 100</small></strong></div>
         </button>
         <button class="icon-btn icon-btn-emoji" id="trade-btn" type="button" data-open-trade aria-label="Friend Trade" title="Friend Trade — swap critters with friends">🔁</button>
+        <button class="icon-btn icon-btn-emoji" id="coop-btn" type="button" data-open-coop aria-label="Meadow Visits" title="Meadow Visits — join a friend's live meadow">🌍</button>
         <button class="icon-btn icon-btn-emoji" id="duel-btn" type="button" data-open-duel aria-label="Friend Duel" title="Friend Duels — CPU challenge links or live battles">⚔️</button>
         <button class="icon-btn" id="sound-btn" type="button" aria-label="Toggle sound" title="Toggle sound">
           <svg id="sound-on-icon" viewBox="0 0 24 24" width="20" height="20" fill="none"><path d="M4 9.5v5h3.4l4.4 3.8V5.7L7.4 9.5H4z" fill="currentColor"/><path d="M15.4 8.6a5 5 0 0 1 0 6.8M18 6a8.6 8.6 0 0 1 0 12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
@@ -98,6 +99,7 @@
         <div class="dock-quick-actions">
           <button class="dock-duel-btn" type="button" data-open-duel aria-label="Open Friend Duels" title="Friend Duels — CPU challenge links or live battles">⚔️ Friend Duel</button>
           <button class="dock-trade-btn" type="button" data-open-trade aria-label="Open Friend Trades" title="Friend Trades — swap critters with friends">🔁 Trade</button>
+          <button class="dock-coop-btn" type="button" data-open-coop aria-label="Open Meadow Visits" title="Meadow Visits — join a friend's live meadow">🌍 Visit</button>
         </div>
       </div>
       <div class="dock-slots" id="dock-slots"></div>
@@ -105,6 +107,7 @@
 
     <div id="bf-popover" class="bf-popover" hidden></div>
     <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
+    <button class="coop-pill" id="coop-pill" type="button" hidden title="Meadow Visit — click to manage"><span class="coop-pill-dot" aria-hidden="true"></span><span id="coop-pill-text">Meadow Visit</span></button>
     <div id="modal-root"></div>
     <div id="battle-root"></div>
 

@@ -38,7 +38,7 @@ import {
 import {
   encodeTradeOffer, encodeTradeReturn, decodeTradeCode, buildTradeLink, sameTradeKeeper, tradeCritterMatches,
 } from './tradeLinks.js';
-import { LiveTransport, normalizeLiveCode } from './liveDuel.js';
+import { LiveTransport, normalizeLiveCode, COOP_ROOM_PREFIX } from './liveDuel.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -87,6 +87,11 @@ let pendingDuelError = false;
 let pendingTradeLink = null;
 let pendingTradeError = false;
 let liveSession = null;
+// Meadow Visits (live co-op): one guest can hang out in a host's meadow.
+let coop = null;
+let coopVisitDimension = null;
+let coopMoveTimer = null;
+let coopError = '';
 const els = {};
 
 // ===========================================================================
@@ -182,6 +187,7 @@ function init() {
     starterPicker: $('#starter-picker'), playerForm: $('#player-form'),
     playerName: $('#player-name'), playerStatus: $('#player-status'),
     dimensionBtn: $('#dimension-btn'), dimensionIcon: $('#dimension-icon'), dimensionLabel: $('#dimension-label'),
+    coopPill: $('#coop-pill'), coopPillText: $('#coop-pill-text'),
   });
   if (els.playerName) {
     els.playerName.maxLength = PLAYER_NAME_MAX;
@@ -224,6 +230,8 @@ function init() {
       collectHiddenPupa, greetFriend, releaseButterfly, noteWildRemoved, noteCaterpillarRemoved, notePupaRemoved, manageWildlife,
       openDimensions, renderDimensions, applyDimensionTheme, resetWildPopulation, travelToDimension,
       openDuelModal, renderDuelModal, startFriendlyDuel, startLiveHost, startLiveJoin,
+      openCoopModal, renderCoopModal, startCoopHost, startCoopJoin, endCoop,
+      get coop() { return coop; }, get coopVisitDimension() { return coopVisitDimension; }, get coopError() { return coopError; },
       get liveSession() { return liveSession; },
       openTradeModal, renderTradeModal,
       get pendingDuelChallenge() { return pendingDuelChallenge; },
@@ -249,6 +257,7 @@ function speciesOfRarity(rarity) {
 
 function spawnInitialWilds() {
   // 22 wild adults: all 5 common, 5/6 uncommon, 4/5 rare, 3/5 epic and all 4 legends.
+  const worldDim = sceneDimension();
   const plan = [
     // common
     { sp: 'cabbage-white' }, { sp: 'orange-sulphur' }, { sp: 'meadow-brown' }, { sp: 'white-ermine' }, { sp: 'common-quaker' }, { sp: 'cabbage-white' },
@@ -262,14 +271,14 @@ function spawnInitialWilds() {
     { sp: 'kaiser-i-hind', preferPond: true }, { sp: 'queen-alexandra' }, { sp: 'atlas-moth', preferPond: true }, { sp: 'white-witch' },
   ];
   for (const item of plan) {
-    const wild = createWild(item.sp, { dimension: state.dimension });
+    const wild = createWild(item.sp, { dimension: worldDim });
     world.spawnWild(wild, { preferPond: item.preferPond });
   }
 }
 
 function createWildCaterpillar(speciesId) {
   const sp = SPECIES_BY_ID[speciesId];
-  return { id: uid('c'), speciesId: sp.id, rarity: sp.rarity, seed: randInt(1, 9999999), dimension: state.dimension };
+  return { id: uid('c'), speciesId: sp.id, rarity: sp.rarity, seed: randInt(1, 9999999), dimension: sceneDimension() };
 }
 
 function spawnInitialCaterpillars() {
@@ -283,7 +292,7 @@ function spawnInitialCaterpillars() {
 // ---- hidden chrysalises -----------------------------------------------------
 function createHiddenPupa(speciesId) {
   const sp = SPECIES_BY_ID[speciesId];
-  return { id: uid('p'), speciesId: sp.id, rarity: sp.rarity, seed: randInt(1, 9999999), dimension: state.dimension };
+  return { id: uid('p'), speciesId: sp.id, rarity: sp.rarity, seed: randInt(1, 9999999), dimension: sceneDimension() };
 }
 
 function spawnInitialPupae() {
@@ -352,7 +361,7 @@ function manageWildlife(now = performance.now()) {
     if (!Number.isFinite(nextWildSpawnAt) || nextWildSpawnAt < now - 6000) nextWildSpawnAt = now + 1000;
     if (now >= nextWildSpawnAt) {
       const sp = pick(speciesOfRarity(rollRarity()));
-      world.spawnWild(createWild(sp.id, { dimension: state.dimension }), { fresh: true, awayFrom: { ...away, minDist: 11 } });
+      world.spawnWild(createWild(sp.id, { dimension: sceneDimension() }), { fresh: true, awayFrom: { ...away, minDist: 11 } });
       nextWildSpawnAt = now + 1400 + Math.random() * 2100;
     }
   }
@@ -421,7 +430,7 @@ function updateSoundUI() {
 }
 
 function applyDimensionTheme() {
-  const dim = clampDimension(state.dimension || 1);
+  const dim = sceneDimension();
   const theme = dimensionTheme(dim);
   world?.setDimensionTheme?.(theme);
   const root = document.documentElement;
@@ -438,6 +447,11 @@ function applyDimensionTheme() {
 
 function formatLevelCap(level = MAX_CRITTER_LEVEL) {
   return Number.isFinite(level) ? `Lv. ${level}` : '∞';
+}
+
+/** The dimension currently drawn around the player (host's while visiting). */
+function sceneDimension() {
+  return coopVisitDimension != null ? clampDimension(coopVisitDimension) : clampDimension(state.dimension || 1);
 }
 
 function updateHUD() {
@@ -464,14 +478,15 @@ function updateHUD() {
     nBtn.title = `Open the nursery — ${nc.caterpillars} caterpillars, ${nc.chrysalises} chrysalises/cocoons, ${state.leaves} leaves`;
     nBtn.classList.toggle('has-chrysalis', nc.chrysalises > 0);
   }
-  const dim = clampDimension(state.dimension || 1);
+  const dim = sceneDimension();
   const dimTheme = dimensionTheme(dim);
   if (els.dimensionLabel) els.dimensionLabel.textContent = String(dim);
   if (els.dimensionIcon) els.dimensionIcon.textContent = dimTheme.icon;
   if (els.dimensionBtn) {
     const [lo] = wildLevelRange('common', dim);
     const [, hi] = wildLevelRange('legendary', dim);
-    els.dimensionBtn.title = `Dimension ${dim} — ${dimTheme.name} · wild critters Lv. ${lo}–${hi} · Golden Nectar +${goldenNectarXp(dim)} XP (3.2% more each new dimension) · level cap ${formatLevelCap()}. ${state.unlockedDimension > 1 ? `${state.unlockedDimension} dimensions unlocked — click to travel.` : `Reach Lv. ${DIMENSION_LEVEL_STEP} with any critter to unlock Dimension 2.`}`;
+    const visiting = coop?.connected && coop.role === 'guest' && coop.remote?.name ? ` · Visiting ${coop.remote.name}'s meadow` : '';
+    els.dimensionBtn.title = `Dimension ${dim} — ${dimTheme.name} · wild critters Lv. ${lo}–${hi} · Golden Nectar +${goldenNectarXp(state.dimension)} XP (2.2% more each new dimension) · level cap ${formatLevelCap()}${visiting}. ${state.unlockedDimension > 1 ? `${state.unlockedDimension} dimensions unlocked — click to travel.` : `Reach Lv. ${DIMENSION_LEVEL_STEP} with any critter to unlock Dimension 2.`}`;
     els.dimensionBtn.classList.toggle('is-new', dimensionAlert);
     els.dimensionBtn.setAttribute('aria-label', `Dimension ${dim}: ${dimTheme.name}. Open dimensions`);
   }
@@ -481,6 +496,7 @@ function updateHUD() {
       ? `Friend Trades — ${returnCount} return code${returnCount === 1 ? '' : 's'} waiting to send`
       : 'Friend Trades — swap critters with friends';
   });
+  syncCoopUI();
   updateSoundUI();
   updateDockOffset();
 }
@@ -642,7 +658,7 @@ function renderPopover() {
       <button class="btn btn-ghost" type="button" data-pop-action="dock">To Aviary</button>
       <button class="btn btn-release pop-release" type="button" data-pop-action="release" title="Set ${sp.name} free to make room in the 100-critter collection">🕊️ Release</button>
     </div>
-    <p class="pop-note">${isOut ? besideLine : `Dueling costs ${BATTLE_ENERGY} energy. Feed with nectar to restore ${FEED_ENERGY} energy, +${feedXpNow} XP and +${FEED_BOND} bond.`} Golden Nectar from honeybees and dragonflies grants +${goldenXp} XP here (3.2% more each new dimension — +${goldenNectarXp(1)} in D1, +${goldenNectarXp(2)} in D2, +${goldenNectarXp(3)} in D3, ...). No level cap (${formatLevelCap()}). Collection ${state.collection.length}/${COLLECTION_MAX}.</p>`;
+    <p class="pop-note">${isOut ? besideLine : `Dueling costs ${BATTLE_ENERGY} energy. Feed with nectar to restore ${FEED_ENERGY} energy, +${feedXpNow} XP and +${FEED_BOND} bond.`} Golden Nectar from honeybees and dragonflies grants +${goldenXp} XP here (2.2% more each new dimension — +${goldenNectarXp(1)} in D1, +${goldenNectarXp(2)} in D2, +${goldenNectarXp(3)} in D3, ...). No level cap (${formatLevelCap()}). Collection ${state.collection.length}/${COLLECTION_MAX}.</p>`;
   const c = $('#pop-canvas', els.popover);
   if (c) renderPortrait(c, bf, { fill: 0.92, offsetY: -2, sparkles: rarity.sparkle > 0 ? rarity.sparkle * 4 : 0, time: 1.15 });
 }
@@ -1410,6 +1426,13 @@ function closeModal(silent = false) {
     session.destroy();
     activeModal.live = null;
   }
+  if (activeModal?.type === 'coop' && coop && !coop.connected) {
+    const session = coop.session;
+    coop = null;
+    coopError = '';
+    try { session?.destroy(); } catch (err) { /* ignore */ }
+    syncCoopUI();
+  }
   activeModal = null;
   els.modalRoot.innerHTML = '';
   hidePrompt();
@@ -1427,6 +1450,11 @@ function closeModal(silent = false) {
 // ===========================================================================
 function openDimensions() {
   if (!started || activeModal || activeBattle) return;
+  if (coop?.connected && coop.role === 'guest') {
+    sfx.click();
+    showToast(`You're visiting ${coop.remote?.name || 'a friend'}'s meadow — leave the visit first to travel your own dimensions.`, 'warn', '🌍');
+    return;
+  }
   closePopover(true);
   hidePrompt();
   world.setInputEnabled(false);
@@ -1485,7 +1513,7 @@ function renderDimensions() {
         <div class="dimension-head">
           <div class="eyebrow">Endless meadow</div>
           <h2>Dimensions</h2>
-          <p>You are exploring <b>Dimension ${dim} · ${theme.name}</b>. Each new dimension has its own colour palette and wild critters <b>+${DIMENSION_LEVEL_STEP} levels</b> higher. <b>Golden Nectar grants 3.2% more XP</b> in every new dimension (+${goldenNectarXp(1)} D1, +${goldenNectarXp(2)} D2, +${goldenNectarXp(3)} D3, ...), while regular feeding and duel XP stay the same. There is <b>no level cap (${formatLevelCap()})</b> — every ${DIMENSION_LEVEL_STEP} levels on your highest critter unlocks the next dimension, forever.</p>
+          <p>You are exploring <b>Dimension ${dim} · ${theme.name}</b>. Each new dimension has its own colour palette and wild critters <b>+${DIMENSION_LEVEL_STEP} levels</b> higher. <b>Golden Nectar grants 2.2% more XP</b> in every new dimension (+${goldenNectarXp(1)} D1, +${goldenNectarXp(2)} D2, +${goldenNectarXp(3)} D3, ...), while regular feeding and duel XP stay the same. There is <b>no level cap (${formatLevelCap()})</b> — every ${DIMENSION_LEVEL_STEP} levels on your highest critter unlocks the next dimension, forever.</p>
           <div class="dimension-summary">
             <span class="summary-pill">${theme.icon} Current <strong>Dimension ${dim}</strong></span>
             <span class="summary-pill">🌌 Unlocked <strong>${state.unlockedDimension}</strong></span>
@@ -1497,7 +1525,7 @@ function renderDimensions() {
           </div>
         </div>
         <div class="dimension-list">${dims.map((d) => dimensionCardHTML(d)).join('')}</div>
-        <div class="dimension-foot">Critters can keep levelling forever — <b>level cap ${formatLevelCap()}</b>. Golden Nectar gives <b>+${goldenNectarXp(dim)} XP</b> here and rises 3.2% each new dimension; every ${DIMENSION_LEVEL_STEP} levels on your highest critter unlocks another dimension.</div>
+        <div class="dimension-foot">Critters can keep levelling forever — <b>level cap ${formatLevelCap()}</b>. Golden Nectar gives <b>+${goldenNectarXp(dim)} XP</b> here and rises 2.2% each new dimension; every ${DIMENSION_LEVEL_STEP} levels on your highest critter unlocks another dimension.</div>
       </div>
     </div>`;
   const backdrop = $('[data-backdrop]', els.modalRoot);
@@ -2128,6 +2156,403 @@ async function copyDuelText(text, label, inputEl = null) {
     inputEl?.select();
     showToast(`Couldn't copy automatically — the ${label.toLowerCase()} is selected, copy it manually.`, 'warn', '📋');
   }
+}
+
+function coopCompanionPayload() {
+  const c = getCompanion();
+  return c ? { speciesId: c.speciesId, seed: Math.round(Number(c.seed) || 1) } : null;
+}
+
+function sanitizeCoopCompanion(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const sp = SPECIES_BY_ID[raw.speciesId];
+  if (!sp) return null;
+  const seed = Math.round(Math.abs(Number(raw.seed) || 1)) % 100000000 || 1;
+  return { speciesId: sp.id, seed };
+}
+
+function sanitizeCoopHello(msg) {
+  const nx = Number(msg.x), nz = Number(msg.z), ny = Number(msg.yaw);
+  if (!Number.isFinite(nx) || !Number.isFinite(nz)) return null;
+  return {
+    name: cleanDuelName(msg.name) || 'A friend',
+    x: Math.max(-BOUNDS_RADIUS, Math.min(BOUNDS_RADIUS, nx)),
+    z: Math.max(-BOUNDS_RADIUS, Math.min(BOUNDS_RADIUS, nz)),
+    yaw: Number.isFinite(ny) ? ny : 0,
+    dimension: clampDimension(msg.dimension ?? 1),
+    companion: sanitizeCoopCompanion(msg.companion),
+  };
+}
+
+function sanitizeCoopMove(msg) {
+  const nx = Number(msg.x), nz = Number(msg.z), ny = Number(msg.yaw);
+  if (!Number.isFinite(nx) || !Number.isFinite(nz)) return null;
+  return {
+    x: Math.max(-BOUNDS_RADIUS, Math.min(BOUNDS_RADIUS, nx)),
+    z: Math.max(-BOUNDS_RADIUS, Math.min(BOUNDS_RADIUS, nz)),
+    yaw: Number.isFinite(ny) ? ny : 0,
+    dimension: clampDimension(msg.dimension ?? 1),
+    companion: sanitizeCoopCompanion(msg.companion),
+  };
+}
+
+function coopErrorMessage(err) {
+  const type = err?.type || '';
+  if (type === 'peer-unavailable') return 'No open meadow with that code. Check the 6-character code and try again.';
+  if (type === 'invalid-code') return 'Enter the 6-character room code your friend shared.';
+  if (type === 'unavailable-id') return 'Could not reserve a room code. Please try opening your meadow again.';
+  if (type === 'timeout') return 'Timed out connecting to the visit service. Check your internet connection, turn off VPN/ad-blockers if needed, and try again.';
+  if (type === 'network' || type === 'server-error' || type === 'socket-error' || type === 'socket-closed') {
+    return 'Could not reach the visit service. Check your internet connection and try again.';
+  }
+  if (type === 'webrtc') return 'Could not connect directly to your friend (a firewall or network may be blocking WebRTC).';
+  if (type === 'browser-incompatible') return 'This browser does not support live meadow visits.';
+  return coop?.role === 'host'
+    ? 'Could not open your meadow. Check your connection and try again.'
+    : 'Could not connect to that meadow. Check the code and your connection.';
+}
+
+function syncCoopUI() {
+  const pill = els.coopPill || $('#coop-pill');
+  const pillText = els.coopPillText || $('#coop-pill-text');
+  const active = Boolean(coop?.connected && coop.remote?.name);
+  if (pill) {
+    pill.hidden = !active;
+    pill.classList.toggle('is-guest', coop?.role === 'guest');
+    if (active) {
+      const rn = coop.remote.name;
+      if (pillText) pillText.textContent = coop.role === 'host' ? `${rn} is visiting` : `Visiting ${rn}`;
+      pill.title = coop.role === 'host'
+        ? `${rn} is visiting your meadow — click to manage the visit`
+        : `You're visiting ${rn}'s meadow — click to manage or leave`;
+    }
+  }
+  [$('#coop-btn'), ...$$('[data-open-coop]')].forEach((btn) => {
+    if (!btn) return;
+    btn.classList.toggle('has-coop', Boolean(coop?.connected));
+  });
+}
+
+function openCoopModal() {
+  if (!started || activeModal || activeBattle) return;
+  closePopover(true);
+  hidePrompt();
+  world.setInputEnabled(false);
+  world.pause();
+  sfx.open();
+  activeModal = { type: 'coop', loop: null, coopJoinCode: '' };
+  renderCoopModal();
+}
+
+function renderCoopModal() {
+  if (!activeModal || activeModal.type !== 'coop') return;
+  const m = activeModal;
+  let body;
+  if (coop) {
+    const connected = Boolean(coop.connected);
+    const isHost = coop.role === 'host';
+    const remoteName = escapeHtml(coop.remote?.name || 'your friend');
+    const comp = coop.remote?.companion;
+    const compSp = comp ? SPECIES_BY_ID[comp.speciesId] : null;
+    if (connected) {
+      body = `
+        <div class="live-room-panel coop-room-panel">
+          <div class="live-room-eyebrow">${isHost ? `🌿 ${remoteName} is visiting your meadow` : `🌍 You're visiting ${remoteName}'s meadow`}</div>
+          <div class="coop-status-card">
+            <div>
+              <strong>${isHost ? `${remoteName} is here!` : `Make yourself at home`}</strong>
+              <small>${isHost
+                ? 'They can see you and your companion moving around your meadow. Move with WASD and hang out together!'
+                : `You're seeing ${remoteName}'s meadow, keeper and companion. Your own critters and collection stay with you.`}</small>
+            </div>
+          </div>
+          <p class="live-status" id="coop-status" role="status">${escapeHtml(coop.status || 'Connected!')}</p>
+          ${compSp ? `<p class="live-fighter-note">${isHost ? `${remoteName}'s` : `${remoteName}'s`} companion: <b>${compSp.art.icon} ${escapeHtml(compSp.name)}</b></p>` : ''}
+          ${coop.error ? `<p class="duel-error">${escapeHtml(coop.error)}</p>` : ''}
+          <button class="btn btn-ghost coop-leave-btn" type="button" data-coop-leave>Leave Meadow Visit</button>
+        </div>`;
+    } else {
+      body = `
+        <div class="live-room-panel coop-room-panel">
+          <div class="live-room-eyebrow">${isHost ? '🌿 Opening your meadow' : '🚪 Joining your friend\'s meadow'}</div>
+          ${isHost ? `<div class="coop-code-row">
+            <span class="live-code" id="coop-room-code">${escapeHtml(coop.code || '······')}</span>
+            <button class="btn btn-gold live-copy-code" type="button" data-coop-copy ${coop.code ? '' : 'disabled'}>Copy Code</button>
+          </div>` : ''}
+          <p class="duel-lede live-center">${isHost
+            ? 'Share this 6-character code with your friend. They open <b>🌍 Meadow Visits</b>, enter the code and step into your meadow — you\'ll see each other and your companions while you hang out.'
+            : 'Connecting to your friend\'s meadow. Keep this window open — you\'ll join as soon as they\'re ready.'}</p>
+          <p class="live-status" id="coop-status" role="status">${escapeHtml(coop.status || 'Connecting…')}</p>
+          ${coop.error ? `<p class="duel-error">${escapeHtml(coop.error)}</p>` : ''}
+          <button class="btn btn-ghost live-cancel-btn" type="button" data-coop-cancel>Cancel</button>
+        </div>`;
+    }
+  } else {
+    const code = String(m.coopJoinCode || '');
+    const codeOk = Boolean(normalizeLiveCode(code));
+    body = `
+      <p class="duel-lede">Open your meadow so a friend can drop in, or enter their 6-character room code to visit theirs. You'll see each other's keeper and companion moving around the meadow in real time! You keep your own critters, collection and saves — no critters are traded or spent.</p>
+      <p class="coop-visit-note">🌍 Live visits use a direct WebRTC connection (PeerJS public signaling) and need both players online. While visiting, the guest sees the host's meadow dimension and wildlife; the guest's own dimension, rewards and critters stay unchanged.</p>
+      ${coopError ? `<p class="duel-error">${escapeHtml(coopError)}</p>` : ''}
+      <div class="coop-panels">
+        <div class="live-panel">
+          <div class="live-panel-title"><span class="live-dot host"></span> Open your meadow</div>
+          <p class="live-panel-sub">Create a room code and wait for a friend to visit.</p>
+          <button class="btn btn-gold live-action-btn" id="coop-host-btn" type="button"><span>🌿 Open My Meadow</span><span class="btn-sub">host a live visit</span></button>
+        </div>
+        <div class="live-panel">
+          <div class="live-panel-title"><span class="live-dot guest"></span> Visit a friend's meadow</div>
+          <p class="live-panel-sub">Enter the code your friend shared and join them.</p>
+          <label class="duel-field-label" for="coop-join-code">Room code</label>
+          <div class="coop-join-row">
+            <input class="duel-copy-input live-code-input" id="coop-join-code" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="6" placeholder="ABC123" value="${escapeHtml(code)}" aria-label="Meadow visit room code" />
+            <button class="btn btn-primary live-action-btn" id="coop-join-btn" type="button" ${codeOk ? '' : 'disabled'}><span>🚪 Visit Meadow</span><span class="btn-sub">join a live meadow</span></button>
+          </div>
+        </div>
+      </div>`;
+  }
+  els.modalRoot.innerHTML = `
+    <div class="modal-backdrop" data-backdrop>
+      <div class="modal duel-modal coop-modal" role="dialog" aria-modal="true" aria-label="Meadow Visits">
+        <button class="modal-close" type="button" aria-label="Close meadow visits" data-close-modal>×</button>
+        <div class="duel-head">
+          <div class="eyebrow">Live co-op</div>
+          <h2>🌍 Meadow Visits</h2>
+          <p>Join another keeper's live meadow, see their keeper and companion, and glide around together — while keeping your own critters and save.</p>
+        </div>
+        <div class="duel-body">${body}</div>
+      </div>
+    </div>`;
+  const backdrop = $('[data-backdrop]', els.modalRoot);
+  backdrop.addEventListener('click', (e) => { if (e.target === backdrop) closeModal(); });
+  $$('[data-close-modal]', backdrop).forEach((b) => b.addEventListener('click', () => { sfx.click(); closeModal(); }));
+  $('#coop-host-btn', backdrop)?.addEventListener('click', startCoopHost);
+  $('#coop-join-btn', backdrop)?.addEventListener('click', startCoopJoin);
+  $('[data-coop-copy]', backdrop)?.addEventListener('click', () => {
+    if (!coop?.code) return;
+    copyDuelText(coop.code, 'Room code');
+  });
+  $('[data-coop-cancel]', backdrop)?.addEventListener('click', () => {
+    sfx.click();
+    endCoop('', '', '');
+  });
+  $('[data-coop-leave]', backdrop)?.addEventListener('click', () => {
+    sfx.click();
+    endCoop(coop?.role === 'guest' ? 'You left the meadow visit.' : 'You closed your meadow visit.', '', '🌍');
+  });
+  const joinInput = $('#coop-join-code', backdrop);
+  if (joinInput) {
+    joinInput.addEventListener('input', () => {
+      if (!activeModal || activeModal.type !== 'coop') return;
+      const cleaned = joinInput.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+      if (joinInput.value !== cleaned) joinInput.value = cleaned;
+      activeModal.coopJoinCode = cleaned;
+      const btn = $('#coop-join-btn', els.modalRoot);
+      if (btn) btn.disabled = !normalizeLiveCode(cleaned);
+    });
+    joinInput.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      if (normalizeLiveCode(joinInput.value)) startCoopJoin();
+    });
+  }
+}
+
+function sendCoopHello() {
+  if (!coop?.session || !coop.session.conn?.open) return;
+  coop.session.send({
+    type: 'coop-hello',
+    name: cleanDuelName(playerName) || 'A keeper',
+    x: Number(world.focus.x.toFixed(3)),
+    z: Number(world.focus.z.toFixed(3)),
+    yaw: Number(world.yaw.toFixed(3)),
+    dimension: sceneDimension(),
+    companion: coopCompanionPayload(),
+  });
+}
+
+function sendCoopMove() {
+  if (!coop?.connected || !coop.session?.conn?.open) return;
+  coop.session.send({
+    type: 'coop-move',
+    x: Number(world.focus.x.toFixed(3)),
+    z: Number(world.focus.z.toFixed(3)),
+    yaw: Number(world.yaw.toFixed(3)),
+    dimension: sceneDimension(),
+    companion: coopCompanionPayload(),
+  });
+}
+
+function startCoopMoves() {
+  if (coopMoveTimer) clearInterval(coopMoveTimer);
+  coopMoveTimer = setInterval(sendCoopMove, 110);
+}
+
+function failCoopConnect(session, text) {
+  if (!coop || coop.session !== session) return;
+  const s = coop.session;
+  coop = null;
+  coopError = text;
+  try { s?.destroy(); } catch (err) { /* ignore */ }
+  syncCoopUI();
+  if (activeModal?.type === 'coop') renderCoopModal();
+  else showToast(text, 'warn', '🌍');
+}
+
+function applyCoopVisitDimension(dim, initial = false) {
+  if (coop?.role !== 'guest') return;
+  const next = clampDimension(dim);
+  if (!initial && coopVisitDimension === next) return;
+  coopVisitDimension = next;
+  applyDimensionTheme();
+  resetWildPopulation();
+  updateHUD();
+  if (!initial && coop?.connected) {
+    const th = dimensionTheme(next);
+    showToast(`Your friend travelled to Dimension ${next} — ${th.name}. Following along!`, 'gold', th.icon);
+  }
+}
+
+function handleCoopMessage(session, msg) {
+  if (!coop || coop.session !== session || !msg || typeof msg !== 'object') return;
+  if (msg.type === 'coop-hello') {
+    const hello = sanitizeCoopHello(msg);
+    if (!hello) return;
+    const first = !coop.connected;
+    coop.remote = { ...hello };
+    if (first) {
+      coop.connected = true;
+      coop.status = coop.role === 'host'
+        ? `${hello.name} joined your meadow!`
+        : `You're in ${hello.name}'s meadow!`;
+      coopError = '';
+    }
+    if (coop.role === 'guest') {
+      applyCoopVisitDimension(hello.dimension, first);
+      if (first) {
+        // Arrive just ahead of the host (within their camera view), not behind them.
+        const fx = -Math.sin(hello.yaw), fz = -Math.cos(hello.yaw);
+        const rx = Math.cos(hello.yaw), rz = -Math.sin(hello.yaw);
+        const tx = Math.max(-BOUNDS_RADIUS, Math.min(BOUNDS_RADIUS, hello.x + fx * 3.0 + rx * 1.4));
+        const tz = Math.max(-BOUNDS_RADIUS, Math.min(BOUNDS_RADIUS, hello.z + fz * 3.0 + rz * 1.4));
+        world.focusOn(tx, tz);
+      }
+    }
+    world.setRemoteFriend({
+      name: hello.name, x: hello.x, z: hello.z, yaw: hello.yaw, companion: hello.companion,
+    });
+    if (first) {
+      startCoopMoves();
+      sendCoopMove();
+      updateHUD();
+      syncCoopUI();
+      showToast(coop.role === 'host'
+        ? `${hello.name} is visiting your meadow! Move around and hang out together.`
+        : `You're visiting ${hello.name}'s meadow! Say hi and explore together.`, 'gold', '🌍');
+      if (activeModal?.type === 'coop') closeModal();
+    }
+    return;
+  }
+  if (msg.type === 'coop-move') {
+    if (!coop.connected || !coop.remote) return;
+    const move = sanitizeCoopMove(msg);
+    if (!move) return;
+    if (coop.role === 'guest') applyCoopVisitDimension(move.dimension, false);
+    coop.remote = { ...coop.remote, ...move };
+    world.setRemoteFriend({
+      name: coop.remote.name, x: move.x, z: move.z, yaw: move.yaw, companion: move.companion,
+    });
+  }
+}
+
+function handleCoopClose(session) {
+  if (!coop || coop.session !== session) return;
+  if (coop.connected) {
+    const remoteName = coop.remote?.name || 'Your friend';
+    if (coop.role === 'host') endCoop(`${remoteName} left your meadow.`, '', '🌍');
+    else endCoop(`${remoteName} ended the meadow visit.`, '', '🌍');
+  } else {
+    failCoopConnect(session, 'The connection closed before the visit started.');
+  }
+}
+
+function makeCoopTransport(role) {
+  const session = new LiveTransport({
+    prefix: COOP_ROOM_PREFIX,
+    onCode: (code) => {
+      if (!coop || coop.session !== session) return;
+      coop.code = code;
+      if (activeModal?.type === 'coop') renderCoopModal();
+    },
+    onStatus: (status) => {
+      if (!coop || coop.session !== session) return;
+      coop.status = status;
+      if (activeModal?.type === 'coop') renderCoopModal();
+    },
+    onOpen: () => {
+      if (!coop || coop.session !== session) return;
+      coop.status = 'Friend connected — syncing your meadows…';
+      sendCoopHello();
+      if (activeModal?.type === 'coop') renderCoopModal();
+    },
+    onData: (msg) => handleCoopMessage(session, msg),
+    onClose: () => handleCoopClose(session),
+    onError: (err) => {
+      if (!coop || coop.session !== session) return;
+      if (coop.connected) {
+        if (coop.role === 'host') endCoop(`${coop.remote?.name || 'Your friend'} left your meadow.`, '', '🌍');
+        else endCoop(`${coop.remote?.name || 'Your friend'} ended the meadow visit.`, '', '🌍');
+        return;
+      }
+      failCoopConnect(session, coopErrorMessage(err));
+    },
+  });
+  return session;
+}
+
+function startCoopHost() {
+  if (coop || activeBattle || !started) return;
+  sfx.click();
+  coopError = '';
+  const session = makeCoopTransport('host');
+  coop = { role: 'host', session, code: '', status: 'Opening your meadow…', error: '', connected: false, remote: null };
+  session.host();
+  if (activeModal?.type === 'coop') renderCoopModal();
+}
+
+function startCoopJoin() {
+  if (coop || activeBattle || !started) return;
+  const code = normalizeLiveCode(activeModal?.coopJoinCode || '');
+  if (!code) {
+    coopError = 'Enter the 6-character room code your friend shared.';
+    if (activeModal?.type === 'coop') renderCoopModal();
+    return;
+  }
+  sfx.click();
+  coopError = '';
+  const session = makeCoopTransport('guest');
+  coop = { role: 'guest', session, code, status: `Connecting to ${code}…`, error: '', connected: false, remote: null };
+  session.join(code);
+  if (activeModal?.type === 'coop') renderCoopModal();
+}
+
+function endCoop(message = '', variant = '', icon = '🌍') {
+  const c = coop;
+  if (!c) return;
+  if (coopMoveTimer) { clearInterval(coopMoveTimer); coopMoveTimer = null; }
+  coop = null;
+  coopError = '';
+  try { c.session?.destroy(); } catch (err) { /* ignore */ }
+  world?.clearRemoteFriend?.();
+  if (c.role === 'guest') {
+    coopVisitDimension = null;
+    applyDimensionTheme();
+    resetWildPopulation();
+  }
+  updateHUD();
+  syncCoopUI();
+  if (activeModal?.type === 'coop') closeModal(true);
+  if (message) showToast(message, variant, icon);
 }
 
 function startFriendlyDuel(challenge, bfId) {
@@ -3118,9 +3543,10 @@ function renderHelp() {
           <div class="help-card"><span class="help-ico">🧭</span><div><h3>Glide around the meadow</h3><p><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> or arrow keys to glide, <kbd>Shift</kbd> to dash. Drag to look around and scroll to zoom. Click the <b>Meadow Map</b> to fly there. Wild butterflies, moths, caterpillars and hidden pupae keep regenerating around the meadow — and snails, bees &amp; dragonflies are friendly locals you can say hello to: look for their peach, gold and teal markers on the map. Rare <b>special bees, snails and dragonflies</b> shimmer in the meadow as diamond gems and can be approached and caught too!</p></div></div>
           <div class="help-card"><span class="help-ico">🦋</span><div><h3>Approach &amp; catch</h3><p>Get close to a wild butterfly, moth, special bee, snail or dragonfly — when a glowing ring appears, press <kbd>E</kbd>, click it, or use the approach prompt. Catch odds depend on rarity; a failed swing lets it escape for a while. Your collection is capped at <b>${COLLECTION_MAX}</b> adults, so release critters you don't need to make room.<br><br><b>Sweet Bait 🍬</b> — in an encounter, press <b>Scatter Sweet Bait</b> before swinging to sharply raise catch chance (to at least <b>${Math.round(BAIT_MIN_CHANCE * 100)}%</b>, up to 97%) without needing to win a duel. You start with ${BAIT_START}; garden snails share more.</p></div></div>
           <div class="help-card"><span class="help-ico">⚔️</span><div><h3>Send out a critter to duel</h3><p>In an encounter, choose <b>Send Out</b> instead of catching. Pick a fighter from your dock and duel side-by-side. Dueling costs ${BATTLE_ENERGY} energy; winning earns nectar, XP and calms the wild critter, boosting its catch chance by up to +34%.<br><br><b>Stats:</b> Vigor (HP), Attack, Guard (damage reduction), Swift (turn order) and <b>Evasion</b> — a chance to dodge an incoming attack outright, pitting the defender's Evasion against the attacker's Swift.</p></div></div>
-          <div class="help-card"><span class="help-ico">🍯</span><div><h3>Feed your dock</h3><p>Tap a critter in your dock, then <b>Feed Nectar</b> (${FEED_COST} nectar): +${FEED_ENERGY} energy, +${feedXp()} XP and +${FEED_BOND} bond in every dimension. Tired critters (under ${BATTLE_ENERGY} energy) can't duel until fed. Feeding can trigger a level-up!<br><br><b>Golden Nectar ✨</b> is a special honey from <b>honeybees and dragonflies</b> — feed a drop to any critter for <b>+${goldenNectarXp(state.dimension)} XP</b> and +${GOLDEN_NECTAR_BOND} bond in Dimension ${clampDimension(state.dimension)}. Golden Nectar gives <b>3.2% more XP in every new dimension</b> (+${goldenNectarXp(1)} in D1, +${goldenNectarXp(2)} in D2, +${goldenNectarXp(3)} in D3, ...). Regular feed XP and duel XP stay the same. It costs no regular nectar, works even at full energy, and critters have <b>no level cap (${formatLevelCap()})</b>.</p></div></div>
-          <div class="help-card"><span class="help-ico">🌌</span><div><h3>Endless dimensions</h3><p>When any critter reaches <b>Lv. ${DIMENSION_LEVEL_STEP}</b>, <b>Dimension 2</b> unlocks. Reach <b>Lv. ${DIMENSION_LEVEL_STEP * 2}</b> with any critter to unlock Dimension 3, then Lv. ${DIMENSION_LEVEL_STEP * 3}, and so on forever. Every dimension has its own colour palette and wild critters <b>+${DIMENSION_LEVEL_STEP} levels</b> stronger; wild levels stay fixed per dimension. Golden Nectar gives <b>3.2% more XP each new dimension</b>, while critters can keep levelling forever with <b>no level cap (${formatLevelCap()})</b>. Travel any time from the <b>Dimension</b> button in the HUD.</p></div></div>
+          <div class="help-card"><span class="help-ico">🍯</span><div><h3>Feed your dock</h3><p>Tap a critter in your dock, then <b>Feed Nectar</b> (${FEED_COST} nectar): +${FEED_ENERGY} energy, +${feedXp()} XP and +${FEED_BOND} bond in every dimension. Tired critters (under ${BATTLE_ENERGY} energy) can't duel until fed. Feeding can trigger a level-up!<br><br><b>Golden Nectar ✨</b> is a special honey from <b>honeybees and dragonflies</b> — feed a drop to any critter for <b>+${goldenNectarXp(state.dimension)} XP</b> and +${GOLDEN_NECTAR_BOND} bond in Dimension ${clampDimension(state.dimension)}. Golden Nectar gives <b>2.2% more XP in every new dimension</b> (+${goldenNectarXp(1)} in D1, +${goldenNectarXp(2)} in D2, +${goldenNectarXp(3)} in D3, ...). Regular feed XP and duel XP stay the same. It costs no regular nectar, works even at full energy, and critters have <b>no level cap (${formatLevelCap()})</b>.</p></div></div>
+          <div class="help-card"><span class="help-ico">🌌</span><div><h3>Endless dimensions</h3><p>When any critter reaches <b>Lv. ${DIMENSION_LEVEL_STEP}</b>, <b>Dimension 2</b> unlocks. Reach <b>Lv. ${DIMENSION_LEVEL_STEP * 2}</b> with any critter to unlock Dimension 3, then Lv. ${DIMENSION_LEVEL_STEP * 3}, and so on forever. Every dimension has its own colour palette and wild critters <b>+${DIMENSION_LEVEL_STEP} levels</b> stronger; wild levels stay fixed per dimension. Golden Nectar gives <b>2.2% more XP each new dimension</b>, while critters can keep levelling forever with <b>no level cap (${formatLevelCap()})</b>. Travel any time from the <b>Dimension</b> button in the HUD.</p></div></div>
           <div class="help-card"><span class="help-ico">⚔️</span><div><h3>Friend Duels</h3><p>Open the <b>⚔️</b> button in the HUD for two modes. <b>Share a Challenge / Battle a Friend</b> sends a link or code so anyone can battle an AI copy of your docked critter anytime. <b>🟢 Live Duel</b> creates a 6-character room code — your friend joins with the code and you fight in real time over WebRTC, each controlling your own critter and picking a move every turn. Live duels need both players online with internet access; both modes cost ${BATTLE_ENERGY} energy and wins earn nectar, XP and bond.</p></div></div>
+          <div class="help-card"><span class="help-ico">🌍</span><div><h3>Meadow Visits (co-op)</h3><p>Open the <b>🌍</b> button in the HUD to hang out in a friend's live meadow! <b>Open My Meadow</b> creates a 6-character room code; your friend opens the same panel, enters the code and joins you. You'll see each other's keeper and set-out companion moving around in real time — glide together, explore and say hi. The guest sees the host's meadow dimension and wildlife, while both keep their own critters, collection, rewards and save. Live visits need both players online with internet access; click the visit pill at the top or open 🌍 to leave.</p></div></div>
           <div class="help-card"><span class="help-ico">🔁</span><div><h3>Friend Trades</h3><p>Open the <b>🔁</b> button in the HUD to trade critters with friends. Offer any docked critter and share the trade link/code; your friend opens it, picks one of their docked critters to give in return, and receives yours right away. They then get a return code — saved under the <b>📤 Returns</b> tab so it can't be lost — and you open it to hand over your offered critter, receive theirs and complete the swap. High-level traded critters immediately unlock matching dimensions. Trades preserve species, level, stats seed, XP, bond and energy, work at the ${COLLECTION_MAX}-critter cap, and need no server.</p></div></div>
           <div class="help-card"><span class="help-ico">🏡</span><div><h3>Dock of five, 100 collection &amp; Release</h3><p>Your dock holds five adults; extra catches wait in the aviary. The whole collection (dock + aviary) is capped at <b>${COLLECTION_MAX}</b> critters — catches and emergences pause at ${COLLECTION_MAX}/${COLLECTION_MAX} until you <b>Release</b> one from a card or dock popover. Released critters head back into the meadow and free a slot; releasing a full collection lets waiting chrysalises open right away.</p></div></div>
           <div class="help-card"><span class="help-ico">✨</span><div><h3>Set out a companion</h3><p>Use <b>Set Out</b> on a docked critter to have it flutter or crawl beside you in the meadow. Rare, Epic and Legendary species really do sparkle — the rarer they are, the stronger and sparklier.</p></div></div>
@@ -3180,6 +3606,7 @@ function renderHelp() {
       return;
     }
     helpResetArmed = false;
+    if (coop) endCoop('', '', '');
     resetGame();
     applyDimensionTheme();
     resetWildPopulation();
@@ -3334,6 +3761,17 @@ function drawMinimap() {
     ctx.beginPath(); ctx.rect(-3.6, -3.6, 7.2, 7.2); ctx.fill(); ctx.stroke();
     ctx.restore();
   }
+  // remote visitor marker
+  if (snap.remote) {
+    const x = C + snap.remote.x * sc, y = C + snap.remote.z * sc;
+    ctx.save();
+    ctx.beginPath(); ctx.arc(x, y, 6.2, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(47, 91, 68, 0.94)'; ctx.fill();
+    ctx.lineWidth = 2; ctx.strokeStyle = '#ffe08a'; ctx.stroke();
+    ctx.beginPath(); ctx.arc(x, y, 2.3, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffe9ae'; ctx.fill();
+    ctx.restore();
+  }
 
   // focus marker
   ctx.beginPath(); ctx.arc(fx, fy, 7.5, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,255,255,.28)'; ctx.fill();
@@ -3371,6 +3809,14 @@ function bindStaticEvents() {
     if (!started || activeModal || activeBattle) return;
     openTradeModal();
   }));
+  $$('[data-open-coop]').forEach((b) => b.addEventListener('click', () => {
+    if (!started || activeModal || activeBattle) return;
+    openCoopModal();
+  }));
+  $('#coop-pill')?.addEventListener('click', () => {
+    if (!started || activeModal || activeBattle) return;
+    openCoopModal();
+  });
   $('#help-btn').addEventListener('click', () => { if (!started || activeModal || activeBattle) return; openHelp(); });
   $('#sound-btn').addEventListener('click', () => {
     sfx.unlock();
@@ -3430,7 +3876,7 @@ function bindStaticEvents() {
       if (activeBattle) return;
       if (activeModal) {
         if (activeModal.type === 'encounter' && activeModal.catching) return;
-        if (['help', 'aviary', 'result', 'encounter', 'caterpillar-result', 'pupa-result', 'emergence', 'dimensions', 'duel', 'trade'].includes(activeModal.type)) closeModal();
+        if (['help', 'aviary', 'result', 'encounter', 'caterpillar-result', 'pupa-result', 'emergence', 'dimensions', 'duel', 'trade', 'coop'].includes(activeModal.type)) closeModal();
       } else if (popoverId) {
         closePopover();
       }
@@ -3454,6 +3900,7 @@ function bindStaticEvents() {
   });
   bus.addEventListener('companion:changed', (e) => {
     world.setCompanion(e.detail.butterfly || null);
+    if (coop?.connected) sendCoopMove();
   });
   bus.addEventListener('dimension:unlocked', (e) => {
     const { unlocked, firstNew } = e.detail || {};
