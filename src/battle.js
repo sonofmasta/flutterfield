@@ -353,8 +353,13 @@ export class Battle {
       if (res.missed) {
         sfx.miss();
         this.anims[`${defenderSide}Dodge`] = 0.45;
-        this.floater('Miss!', defenderSide, 'miss');
-        this.say(formatQuip(pick(QUIPS.miss), { a: attacker.name, d: defender.name, move: move.name }), 'miss');
+        if (res.dodged) {
+          this.floater('Dodged!', defenderSide, 'miss');
+          this.say(formatQuip(pick(QUIPS.dodge), { a: attacker.name, d: defender.name, move: move.name }), 'miss');
+        } else {
+          this.floater('Miss!', defenderSide, 'miss');
+          this.say(formatQuip(pick(QUIPS.miss), { a: attacker.name, d: defender.name, move: move.name }), 'miss');
+        }
         await this.sleep(700);
         return false;
       }

@@ -335,7 +335,7 @@ kbd {
 .bar-fill.xp { background: linear-gradient(90deg, #e5a72f, #f6cf64); }
 .bar-fill.bond { background: linear-gradient(90deg, #ee7d90, #f6a7b6); }
 .pop-bar-val { width: 62px; text-align: right; font-weight: 600; color: var(--ink-soft); font-size: 11px; flex-shrink: 0; }
-.pop-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 11px; }
+.pop-stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-bottom: 11px; }
 .pop-stat { background: rgba(255, 255, 255, 0.62); border: 1px solid rgba(44, 36, 51, 0.07); border-radius: 11px; padding: 6px 6px 5px; text-align: center; }
 .pop-stat small { display: block; font-size: 8.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-faint); font-weight: 700; }
 .pop-stat strong { font-family: var(--font-display); font-size: 16px; font-weight: 650; line-height: 1.15; }
@@ -500,7 +500,7 @@ kbd {
 .desc { font-size: 14.5px; line-height: 1.56; color: #554c59; margin: 12px 0 10px; text-wrap: pretty; }
 .fact-line { display: flex; gap: 8px; align-items: flex-start; font-size: 12px; line-height: 1.45; color: #6c615d; background: rgba(255, 255, 255, 0.58); border: 1px solid rgba(44, 36, 51, 0.06); padding: 8px 11px; border-radius: 12px; }
 .fact-line .fact-star { color: var(--rarity-color); flex-shrink: 0; }
-.enc-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; margin: 13px 0; }
+.enc-stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; margin: 13px 0; }
 .stat-card { background: rgba(255, 255, 255, 0.62); border: 1px solid rgba(44, 36, 51, 0.07); border-radius: 13px; padding: 8px 9px 7px; }
 .stat-card small { display: block; font-size: 8.5px; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase; color: var(--ink-faint); margin-bottom: 1px; }
 .stat-card strong { display: block; font-family: var(--font-display); font-size: 20px; font-weight: 650; line-height: 1.1; }
@@ -1449,7 +1449,7 @@ kbd {
   display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px;
 }
 .duel-ch-tags { font-family: var(--font-ui); font-size: 11px; font-weight: 550; color: var(--ink-soft); letter-spacing: 0; }
-.duel-ch-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; margin-bottom: 5px; }
+.duel-ch-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; margin-bottom: 5px; }
 .duel-ch-stats span { background: rgba(255, 255, 255, 0.55); border-radius: 9px; padding: 4px 6px; text-align: center; }
 .duel-ch-stats small { display: block; font-size: 8px; font-weight: 750; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-faint); }
 .duel-ch-stats b { font-family: var(--font-display); font-size: 15px; font-weight: 650; }

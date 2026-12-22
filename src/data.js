@@ -38,6 +38,7 @@ export const STAT_LABELS = {
   atk: 'Attack',
   def: 'Guard',
   spd: 'Swift',
+  evasion: 'Evasion',
 };
 
 export const SPECIES = [
@@ -47,7 +48,7 @@ export const SPECIES = [
     name: 'Cabbage White',
     latin: 'Pieris rapae',
     rarity: 'common',
-    base: { hp: 46, atk: 42, def: 38, spd: 48 },
+    base: { hp: 46, atk: 42, def: 38, spd: 48, evasion: 48 },
     signature: { name: 'Cabbage Tumble', power: 52, acc: 0.97, desc: 'A surprise somersault with a brassica aftertaste.' },
     desc: 'A pint-sized optimist with ink-dipped wingtips. Will trade battle tips for anything in the cabbage family.',
     fact: 'One of the most widespread butterflies on Earth.',
@@ -61,7 +62,7 @@ export const SPECIES = [
     name: 'Orange Sulphur',
     latin: 'Colias eurytheme',
     rarity: 'common',
-    base: { hp: 44, atk: 44, def: 36, spd: 52 },
+    base: { hp: 44, atk: 44, def: 36, spd: 52, evasion: 52 },
     signature: { name: 'Sulphur Puff', power: 53, acc: 0.97, desc: 'A puff of golden scales that stings more than it looks.' },
     desc: 'A flying pat of butter with somewhere important to be. Alfalfa farmers know it well.',
     fact: 'Its orange flush is brightest in autumn.',
@@ -75,7 +76,7 @@ export const SPECIES = [
     name: 'Meadow Brown',
     latin: 'Maniola jurtina',
     rarity: 'common',
-    base: { hp: 50, atk: 42, def: 42, spd: 40 },
+    base: { hp: 50, atk: 42, def: 42, spd: 40, evasion: 40 },
     signature: { name: 'Meadow Scuffle', power: 51, acc: 0.98, desc: 'A low, grassy tackle. Surprisingly scrappy.' },
     desc: 'Prefers lounging in long grass with one lazy eye open. Its tiny eyespot is watching you.',
     fact: 'Often sits with its wings closed to blend into dry grass.',
@@ -91,7 +92,7 @@ export const SPECIES = [
     name: 'Painted Lady',
     latin: 'Vanessa cardui',
     rarity: 'uncommon',
-    base: { hp: 50, atk: 50, def: 44, spd: 56 },
+    base: { hp: 50, atk: 50, def: 44, spd: 56, evasion: 56 },
     signature: { name: 'Painted Flurry', power: 57, acc: 0.96, desc: 'A whirl of painted wings and questionable art critique.' },
     desc: 'A globetrotting artist with kaleidoscope wings. Has flown further than your passport.',
     fact: 'Migrations can cover 9,000 miles from Europe to Africa.',
@@ -105,7 +106,7 @@ export const SPECIES = [
     name: 'Red Admiral',
     latin: 'Vanessa atalanta',
     rarity: 'uncommon',
-    base: { hp: 52, atk: 54, def: 42, spd: 55 },
+    base: { hp: 52, atk: 54, def: 42, spd: 55, evasion: 55 },
     signature: { name: "Admiral's Charge", power: 60, acc: 0.95, desc: 'A full-sail red sash charge. Very commanding.' },
     desc: 'Dashing, dramatic, and partial to nettles. The red sash is not negotiable.',
     fact: 'Some fly south in autumn like feathered tourists.',
@@ -119,7 +120,7 @@ export const SPECIES = [
     name: 'Viceroy',
     latin: 'Limenitis archippus',
     rarity: 'uncommon',
-    base: { hp: 54, atk: 52, def: 48, spd: 48 },
+    base: { hp: 54, atk: 52, def: 48, spd: 48, evasion: 48 },
     signature: { name: 'Copycat Cross', power: 58, acc: 0.96, desc: 'Mimics the last move it saw — plus a sneaky black stripe.' },
     desc: 'A clever understudy to the monarch. That extra black stripe across its hindwing is its signature move.',
     fact: 'A classic example of mimicry in nature.',
@@ -133,7 +134,7 @@ export const SPECIES = [
     name: 'Common Blue',
     latin: 'Polyommatus icarus',
     rarity: 'uncommon',
-    base: { hp: 46, atk: 48, def: 40, spd: 60 },
+    base: { hp: 46, atk: 48, def: 40, spd: 60, evasion: 60 },
     signature: { name: 'Blue Blitz', power: 56, acc: 0.97, desc: 'A blink-and-miss-it azure dart.' },
     desc: 'Small wings, huge main-character energy. The silver fringe is its best party trick.',
     fact: 'Males are violet-blue; females are often mostly brown.',
@@ -149,7 +150,7 @@ export const SPECIES = [
     name: 'Monarch',
     latin: 'Danaus plexippus',
     rarity: 'rare',
-    base: { hp: 60, atk: 60, def: 52, spd: 54 },
+    base: { hp: 60, atk: 60, def: 52, spd: 54, evasion: 54 },
     signature: { name: "Migrator's Rush", power: 64, acc: 0.95, desc: 'A long-haul headbutt powered by thousands of miles.' },
     desc: 'Royalty of the meadow and veteran of very long flights. Tastes awful to birds — and knows it.',
     fact: 'Monarchs can travel up to 3,000 miles to their winter forests.',
@@ -163,7 +164,7 @@ export const SPECIES = [
     name: 'Eastern Tiger Swallowtail',
     latin: 'Papilio glaucus',
     rarity: 'rare',
-    base: { hp: 58, atk: 62, def: 50, spd: 58 },
+    base: { hp: 58, atk: 62, def: 50, spd: 58, evasion: 58 },
     signature: { name: 'Tiger Gale', power: 64, acc: 0.94, desc: 'Striped wings whip up a roaring gust.' },
     desc: 'Golden wings in tiger stripes and a tailcoat to match. Glides like it owns the place.',
     fact: 'Females can be either yellow-and-black or smoky dark.',
@@ -177,7 +178,7 @@ export const SPECIES = [
     name: 'Blue Morpho',
     latin: 'Morpho menelaus',
     rarity: 'rare',
-    base: { hp: 56, atk: 58, def: 48, spd: 64 },
+    base: { hp: 56, atk: 58, def: 48, spd: 64, evasion: 64 },
     signature: { name: 'Azure Flash', power: 63, acc: 0.96, desc: "A blinding blue flash. It's a structural colour thing." },
     desc: "Not actually blue — it's a trick of the light. Blink and you'll still see electric azure.",
     fact: 'Microscopic wing scales scatter light to create the blue.',
@@ -193,7 +194,7 @@ export const SPECIES = [
     name: 'Purple Emperor',
     latin: 'Apatura iris',
     rarity: 'epic',
-    base: { hp: 64, atk: 68, def: 56, spd: 62 },
+    base: { hp: 64, atk: 68, def: 56, spd: 62, evasion: 62 },
     signature: { name: 'Imperial Dive', power: 68, acc: 0.93, desc: 'Drops from above with aristocratic disdain.' },
     desc: 'A reclusive aristocrat with a taste for tree sap and the odd stinky cheese. Iridescent violet when the light is right.',
     fact: 'Males patrol high in oak treetops, chasing anything that moves.',
@@ -207,7 +208,7 @@ export const SPECIES = [
     name: 'Peacock Butterfly',
     latin: 'Aglais io',
     rarity: 'epic',
-    base: { hp: 66, atk: 66, def: 60, spd: 56 },
+    base: { hp: 66, atk: 66, def: 60, spd: 56, evasion: 56 },
     signature: { name: 'Peacock Gaze', power: 66, acc: 0.94, desc: 'Four eyespots stare down the foe. Deeply unsettling.' },
     desc: 'Wears four enormous eyespots to startle anybody rude enough to interrupt. Also enjoys a good nettle.',
     fact: 'It can hiss by rubbing its wings together when startled.',
@@ -221,7 +222,7 @@ export const SPECIES = [
     name: "Rajah Brooke's Birdwing",
     latin: 'Trogonoptera brookiana',
     rarity: 'epic',
-    base: { hp: 66, atk: 72, def: 54, spd: 64 },
+    base: { hp: 66, atk: 72, def: 54, spd: 64, evasion: 64 },
     signature: { name: 'Emerald Swoop', power: 70, acc: 0.93, desc: 'A velvet-and-emerald dive bomb.' },
     desc: 'Velvet-black with an emerald sash. The national butterfly of Malaysia and a seriously glamorous flyer.',
     fact: 'Often gathers in crowds beside forest streams to sip minerals.',
@@ -237,7 +238,7 @@ export const SPECIES = [
     name: 'Kaiser-i-Hind',
     latin: 'Teinopalpus imperialis',
     rarity: 'legendary',
-    base: { hp: 74, atk: 82, def: 64, spd: 76 },
+    base: { hp: 74, atk: 82, def: 64, spd: 76, evasion: 76 },
     signature: { name: 'Emerald Storm', power: 73, acc: 0.92, desc: 'An iridescent squall from the high Himalayas.' },
     desc: 'A jewel of the eastern Himalayas. Emerald, gold, and a little splash of rosy pink near the tails.',
     fact: 'Lives in misty mountain forests at 6,000–10,000 feet.',
@@ -251,7 +252,7 @@ export const SPECIES = [
     name: "Queen Alexandra's Birdwing",
     latin: 'Ornithoptera alexandrae',
     rarity: 'legendary',
-    base: { hp: 82, atk: 84, def: 68, spd: 64 },
+    base: { hp: 82, atk: 84, def: 68, spd: 64, evasion: 64 },
     signature: { name: "Queen's Command", power: 76, acc: 0.91, desc: 'A wingbeat of pure royal authority. Duck.' },
     desc: 'The largest butterfly on Earth, with a wingspan that means business. Cream bands, teal sheen, zero modesty.',
     fact: 'Females can reach a wingspan of nearly 11 inches.',
@@ -269,7 +270,7 @@ export const SPECIES = [
     name: 'White Ermine',
     latin: 'Spilosoma lubricipeda',
     kind: 'moth', rarity: 'common',
-    base: { hp: 48, atk: 42, def: 44, spd: 44 },
+    base: { hp: 48, atk: 42, def: 44, spd: 44, evasion: 35 },
     signature: { name: 'Ermine Flurry', power: 52, acc: 0.97, desc: 'A snow-white flurry with a surprising amount of fluff behind it.' },
     desc: 'A snow-white charmer in a coat of black polka dots. Looks like a tiny ermine stole that learned to fly.',
     fact: 'Its famously furry caterpillars feed on docks and nettles.',
@@ -283,7 +284,7 @@ export const SPECIES = [
     name: 'Common Quaker',
     latin: 'Orthosia cerasi',
     kind: 'moth', rarity: 'common',
-    base: { hp: 46, atk: 44, def: 40, spd: 46 },
+    base: { hp: 46, atk: 44, def: 40, spd: 46, evasion: 37 },
     signature: { name: 'Quaker Shake', power: 52, acc: 0.98, desc: 'A gentle, Quakerly shimmy that somehow knocks the foe sideways.' },
     desc: 'A sober, soft-winged moth in toast-and-cocoa tones. Early in the year it shrugs off frost like it is nothing.',
     fact: 'One of the first moths to emerge in late winter, flying on mild nights.',
@@ -297,7 +298,7 @@ export const SPECIES = [
     name: 'Rosy Maple Moth',
     latin: 'Dryocampa rubicunda',
     kind: 'moth', rarity: 'uncommon',
-    base: { hp: 52, atk: 50, def: 48, spd: 48 },
+    base: { hp: 52, atk: 50, def: 48, spd: 48, evasion: 38 },
     signature: { name: 'Rosy Ruffle', power: 58, acc: 0.96, desc: 'A puff of candy-floss pink that leaves the foe oddly charmed.' },
     desc: 'The fluffy sweetheart of the moth world: raspberry-pink and butter-yellow from antennae to wingtips. Too cute to resist.',
     fact: 'In its green-striped caterpillar stage it is known as the mapleworm, and it munches maple leaves.',
@@ -311,7 +312,7 @@ export const SPECIES = [
     name: 'Garden Tiger Moth',
     latin: 'Arctia caja',
     kind: 'moth', rarity: 'uncommon',
-    base: { hp: 56, atk: 52, def: 46, spd: 46 },
+    base: { hp: 56, atk: 52, def: 46, spd: 46, evasion: 37 },
     signature: { name: 'Tiger Tantrum', power: 59, acc: 0.95, desc: 'Flashes scarlet hindwings, then delivers a startlingly fluffy headbutt.' },
     desc: "Chocolate forewings marbled in cream, with scarlet-and-blue flashy knickers underneath. A walking 'do not eat me' sign.",
     fact: 'When startled it flashes its bright hindwings and can even make a squeaking hiss.',
@@ -325,7 +326,7 @@ export const SPECIES = [
     name: 'Luna Moth',
     latin: 'Actias luna',
     kind: 'moth', rarity: 'rare',
-    base: { hp: 56, atk: 58, def: 48, spd: 60 },
+    base: { hp: 56, atk: 58, def: 48, spd: 60, evasion: 48 },
     signature: { name: 'Luna Drift', power: 63, acc: 0.96, desc: 'Glides on moonlit wings and bonks the foe with improbable grace.' },
     desc: 'A ghostly lime-green night flyer with sweeping tails and golden eyespots. Adults live only about a week — all the more reason to treasure one.',
     fact: 'Its long hindwing tails spin as it flies, confusing bat echolocation.',
@@ -339,7 +340,7 @@ export const SPECIES = [
     name: "Death's-head Hawkmoth",
     latin: 'Acherontia atropos',
     kind: 'moth', rarity: 'rare',
-    base: { hp: 60, atk: 62, def: 50, spd: 52 },
+    base: { hp: 60, atk: 62, def: 50, spd: 52, evasion: 42 },
     signature: { name: 'Skull Knock', power: 65, acc: 0.94, desc: 'A heavyweight hawkmoth headbutt with a skull-shaped thud.' },
     desc: "Europe's largest hawkmoth, dressed in mottled mahogany and mustard. The skull marking on its thorax is theatrical — and it also raids beehives for honey.",
     fact: 'It can squeak audibly when handled and sneaks into honeybee nests to steal honey.',
@@ -353,7 +354,7 @@ export const SPECIES = [
     name: 'Madagascan Sunset Moth',
     latin: 'Chrysiridia rhipheus',
     kind: 'moth', rarity: 'epic',
-    base: { hp: 64, atk: 68, def: 56, spd: 64 },
+    base: { hp: 64, atk: 68, def: 56, spd: 64, evasion: 51 },
     signature: { name: 'Prism Parade', power: 69, acc: 0.94, desc: "A dazzling rainbow sweep that leaves sparkles in the foe's eyes." },
     desc: 'Not a butterfly, despite the daytime habits and outrageous wardrobe. Its wing scales bend light into every colour of a sunset — a living stained-glass window.',
     fact: 'Its caterpillar spins a silk cocoon and hangs from a thread like a tiny lantern before emerging.',
@@ -367,7 +368,7 @@ export const SPECIES = [
     name: 'Comet Moth',
     latin: 'Argema mittrei',
     kind: 'moth', rarity: 'epic',
-    base: { hp: 66, atk: 66, def: 58, spd: 62 },
+    base: { hp: 66, atk: 66, def: 58, spd: 62, evasion: 50 },
     signature: { name: 'Comet Tail', power: 69, acc: 0.93, desc: 'Sweeps in trailing streamers of gold and leaves a comet-shaped bruise.' },
     desc: 'A huge Madagascan moon moth in marmalade-orange and rose, trailing long ribbon tails like a comet that forgot to stop glowing. Males can span nearly a foot.',
     fact: 'Adults cannot feed, so they live only a few days — entirely devoted to finding a mate.',
@@ -381,7 +382,7 @@ export const SPECIES = [
     name: 'Atlas Moth',
     latin: 'Attacus atlas',
     kind: 'moth', rarity: 'legendary',
-    base: { hp: 82, atk: 80, def: 70, spd: 60 },
+    base: { hp: 82, atk: 80, def: 70, spd: 60, evasion: 48 },
     signature: { name: 'Atlas Avalanche', power: 76, acc: 0.92, desc: 'A wing-wide slam with the weight of a whole atlas behind it.' },
     desc: 'One of the largest moths on Earth, with a wingspan to make birds think twice. Its wingtips wear a pair of snake heads to scare off trouble.',
     fact: 'In Taiwan its strong silk cocoons are used as tiny purses; the adult moth has no mouth and lives only to breed.',
@@ -395,7 +396,7 @@ export const SPECIES = [
     name: 'White Witch Moth',
     latin: 'Thysania agrippina',
     kind: 'moth', rarity: 'legendary',
-    base: { hp: 78, atk: 82, def: 64, spd: 68 },
+    base: { hp: 78, atk: 82, def: 64, spd: 68, evasion: 54 },
     signature: { name: 'Witchlight Hex', power: 75, acc: 0.92, desc: 'A pale flicker, a whispered hex, and a wallop like a moonlit paper aeroplane.' },
     desc: "The largest wingspan of any moth — up to a foot across — drifting through the night like a scrap of enchanted parchment. Its zigzag markings are said to ward off hexes.",
     fact: 'Also called the ghost moth or Mexican white witch; its caterpillars feed on legume trees.',
@@ -411,7 +412,7 @@ export const SPECIES = [
     name: 'Amber Snail',
     latin: 'Succinea putris',
     kind: 'snail', rarity: 'common',
-    base: { hp: 52, atk: 38, def: 48, spd: 30 },
+    base: { hp: 52, atk: 38, def: 48, spd: 30, evasion: 12 },
     signature: { name: 'Amber Cling', power: 50, acc: 0.99, desc: 'A sticky shell-hug that is surprisingly hard to shake off.' },
     desc: 'A glossy little wanderer with a shell like a drop of warm honey. It leaves a shining trail through the damp grass and is delighted to meet you.',
     fact: 'Amber snails often shelter on waterside plants and reeds.',
@@ -425,7 +426,7 @@ export const SPECIES = [
     name: 'Grove Snail',
     latin: 'Cepaea nemoralis',
     kind: 'snail', rarity: 'uncommon',
-    base: { hp: 58, atk: 44, def: 52, spd: 32 },
+    base: { hp: 58, atk: 44, def: 52, spd: 32, evasion: 13 },
     signature: { name: 'Shell Slam', power: 57, acc: 0.96, desc: 'A confident bonk with a banded spiral shell.' },
     desc: 'No two Grove Snails wear quite the same stripes. This one has a sunny shell and a fondness for shady hedgerows.',
     fact: 'Their banding patterns are inherited and vary wildly between neighbours.',
@@ -439,7 +440,7 @@ export const SPECIES = [
     name: 'Violet Globe Snail',
     latin: 'Helix lucorum',
     kind: 'snail', rarity: 'rare',
-    base: { hp: 66, atk: 50, def: 60, spd: 34 },
+    base: { hp: 66, atk: 50, def: 60, spd: 34, evasion: 14 },
     signature: { name: 'Violet Whorl', power: 64, acc: 0.94, desc: 'A dizzying spiral spin that leaves foes seeing purple.' },
     desc: 'A plump, glossy snail with a deep violet sheen. On cool mornings it emerges to trace slow spirals in the dew.',
     fact: 'Its thick shell helps it wait out dry spells in a sealed summer sleep.',
@@ -453,7 +454,7 @@ export const SPECIES = [
     name: 'Opalescent Tree Snail',
     latin: 'Samoana attenuata',
     kind: 'snail', rarity: 'epic',
-    base: { hp: 72, atk: 60, def: 62, spd: 42 },
+    base: { hp: 72, atk: 60, def: 62, spd: 42, evasion: 17 },
     signature: { name: 'Pearl Glide', power: 68, acc: 0.93, desc: 'A shimmering slide that dazzles before it bonks.' },
     desc: 'A jewel of the treetops, its shell flashes pearl, mint and rose as it turns. It descends only for the freshest leaves.',
     fact: 'Tree snails are slow-growing and some live for many years.',
@@ -467,7 +468,7 @@ export const SPECIES = [
     name: 'Golden Emperor Snail',
     latin: 'Achatina aurea',
     kind: 'snail', rarity: 'legendary',
-    base: { hp: 84, atk: 66, def: 74, spd: 38 },
+    base: { hp: 84, atk: 66, def: 74, spd: 38, evasion: 15 },
     signature: { name: 'Imperial Shell', power: 74, acc: 0.92, desc: 'A stately, gleaming ram that echoes like a struck bell.' },
     desc: 'A rare giant said to guard the oldest flower banks. Its polished golden shell catches every sunbeam and its eyestalks regard you with calm majesty.',
     fact: 'Ancient shell relics of great land snails can last for thousands of years.',
@@ -483,7 +484,7 @@ export const SPECIES = [
     name: 'Scarlet Darter',
     latin: 'Crocothemis erythraea',
     kind: 'dragonfly', rarity: 'common',
-    base: { hp: 46, atk: 50, def: 36, spd: 62 },
+    base: { hp: 46, atk: 50, def: 36, spd: 62, evasion: 65 },
     signature: { name: 'Scarlet Dart', power: 52, acc: 0.97, desc: 'A bright red zip across the pond.' },
     desc: 'A fiery little acrobat that skims the water in short, snappy dashes. Its scarlet glow is easy to spot on a sunny afternoon.',
     fact: 'Dragonflies can hover and even fly backwards.',
@@ -497,7 +498,7 @@ export const SPECIES = [
     name: 'Blue Dasher',
     latin: 'Pachydiplax longipennis',
     kind: 'dragonfly', rarity: 'uncommon',
-    base: { hp: 50, atk: 54, def: 38, spd: 66 },
+    base: { hp: 50, atk: 54, def: 38, spd: 66, evasion: 69 },
     signature: { name: 'Blue Bolt', power: 58, acc: 0.96, desc: 'A powder-blue blur with a sharp turnaround.' },
     desc: 'A sky-blue daredevil with pale, glassy wings. It loves to perch on the tallest reed and watch the whole pond.',
     fact: 'Males develop a dusty blue bloom on their bodies as they mature.',
@@ -511,7 +512,7 @@ export const SPECIES = [
     name: 'Green Darner',
     latin: 'Anax junius',
     kind: 'dragonfly', rarity: 'rare',
-    base: { hp: 58, atk: 62, def: 44, spd: 70 },
+    base: { hp: 58, atk: 62, def: 44, spd: 70, evasion: 74 },
     signature: { name: 'Darner Dash', power: 64, acc: 0.94, desc: 'A powerful, patrolling rush that feels like a green gust.' },
     desc: 'A big, bold dragonfly with a bright green thorax and a long, mosaic tail. It patrols the pond like a tiny emerald helicopter.',
     fact: 'Green darners are strong migrators and travel huge distances.',
@@ -525,7 +526,7 @@ export const SPECIES = [
     name: 'Roseate Skimmer',
     latin: 'Orthemis ferruginea',
     kind: 'dragonfly', rarity: 'epic',
-    base: { hp: 64, atk: 68, def: 48, spd: 72 },
+    base: { hp: 64, atk: 68, def: 48, spd: 72, evasion: 76 },
     signature: { name: 'Rose Rush', power: 69, acc: 0.93, desc: 'A sweeping petal-pink strike from above.' },
     desc: 'A stunning rosy dragonfly whose body shifts from magenta to copper in the light. It cruises the flower banks with effortless grace.',
     fact: 'Skimmers are among the most colourful dragonflies in the Americas.',
@@ -539,7 +540,7 @@ export const SPECIES = [
     name: 'Golden-ringed Dragonfly',
     latin: 'Cordulegaster boltonii',
     kind: 'dragonfly', rarity: 'legendary',
-    base: { hp: 76, atk: 76, def: 54, spd: 78 },
+    base: { hp: 76, atk: 76, def: 54, spd: 78, evasion: 82 },
     signature: { name: 'Golden Ring', power: 75, acc: 0.92, desc: 'A looping golden strike that gleams like a falling crown.' },
     desc: 'A magnificent dark dragonfly banded in bright gold, said to appear only over the clearest streams. Its huge green eyes miss nothing.',
     fact: 'Golden-ringed dragonflies are powerful flyers that patrol stream corridors.',
@@ -555,7 +556,7 @@ export const SPECIES = [
     name: 'Buff-tailed Bumblebee',
     latin: 'Bombus terrestris',
     kind: 'bee', rarity: 'common',
-    base: { hp: 52, atk: 44, def: 42, spd: 42 },
+    base: { hp: 52, atk: 44, def: 42, spd: 42, evasion: 34 },
     signature: { name: 'Buff Buzz', power: 51, acc: 0.98, desc: 'A cosy, booming headbutt wrapped in tawny fuzz.' },
     desc: 'A round, velvety pollinator with tawny bands and a warm buff tail. Catchable bumblebees are a little bolder than the meadow honeybees and love to inspect every bright flower.',
     fact: 'Buff-tailed bumblebees are early risers and can forage on cool mornings.',
@@ -569,7 +570,7 @@ export const SPECIES = [
     name: 'Blue-banded Bee',
     latin: 'Amegilla cingulata',
     kind: 'bee', rarity: 'uncommon',
-    base: { hp: 54, atk: 48, def: 42, spd: 50 },
+    base: { hp: 54, atk: 48, def: 42, spd: 50, evasion: 40 },
     signature: { name: 'Azure Drum', power: 56, acc: 0.96, desc: 'A rapid, buzzing shimmer of electric-blue bands.' },
     desc: 'A streamlined native bee wearing vivid metallic-blue stripes across a dark abdomen. It darts between blossoms so fast its wings blur into little clouds.',
     fact: 'Blue-banded bees are solitary and famously fast fliers.',
@@ -583,7 +584,7 @@ export const SPECIES = [
     name: 'Violet Carpenter Bee',
     latin: 'Xylocopa violacea',
     kind: 'bee', rarity: 'rare',
-    base: { hp: 60, atk: 58, def: 48, spd: 54 },
+    base: { hp: 60, atk: 58, def: 48, spd: 54, evasion: 43 },
     signature: { name: 'Violet Drill', power: 64, acc: 0.94, desc: 'A glossy violet charge that buzzes like a tiny drill.' },
     desc: 'A big, glossy black bee whose body and wings flash deep violet in the sun. It nests in old wood and patrols the flower banks with a low, resonant hum.',
     fact: 'Carpenter bees are named for their habit of tunnelling into dead wood.',
@@ -597,7 +598,7 @@ export const SPECIES = [
     name: 'Neon Cuckoo Bee',
     latin: 'Thyreus nitidulus',
     kind: 'bee', rarity: 'epic',
-    base: { hp: 66, atk: 64, def: 50, spd: 60 },
+    base: { hp: 66, atk: 64, def: 50, spd: 60, evasion: 48 },
     signature: { name: 'Neon Pulse', power: 69, acc: 0.93, desc: 'A dazzling electric-blue flash that stuns the senses.' },
     desc: 'A jewel-like cuckoo bee patterned in electric blue and black. It slips quietly into other bees\u2019 nests and is as cunning as it is stunning.',
     fact: 'Cuckoo bees lay their eggs in the nests of other bee species.',
@@ -611,7 +612,7 @@ export const SPECIES = [
     name: "Wallace's Giant Bee",
     latin: 'Megachile pluto',
     kind: 'bee', rarity: 'legendary',
-    base: { hp: 80, atk: 74, def: 62, spd: 54 },
+    base: { hp: 80, atk: 74, def: 62, spd: 54, evasion: 43 },
     signature: { name: 'Giant Mandible', power: 76, acc: 0.92, desc: 'A formidable pinch from jaws like polished antlers.' },
     desc: 'The largest bee on Earth: a jet-black titan with huge deer-like mandibles and bold cream-gold bands. Seeing one in the meadow is a once-in-a-lifetime event.',
     fact: 'Wallace\u2019s giant bees were thought lost for decades before being rediscovered.',
@@ -736,6 +737,7 @@ export function calcStats(speciesId, level, variance = 1) {
     atk: Math.round(species.base.atk * r.mult * lvl * variance),
     def: Math.round(species.base.def * r.mult * lvl * variance),
     spd: Math.round(species.base.spd * r.mult * lvl * variance),
+    evasion: Math.round((species.base.evasion ?? species.base.spd * 0.8) * r.mult * lvl * variance),
   };
 }
 
@@ -848,15 +850,29 @@ export function stageMultiplier(stage) {
   return 1 + 0.2 * clamp(stage, -2, 2);
 }
 
+export const EVASION_SWIFT_FACTOR = 3.5;
+export const MAX_DODGE_CHANCE = 0.42;
+
+/** Chance an attack is slipped outright, pitting defender Evasion vs attacker Swift. */
+export function evasionChance(attackerStats, defenderStats) {
+  const evasion = Math.max(0, Number(defenderStats?.evasion) || 0);
+  const swift = Math.max(1, Number(attackerStats?.spd) || 1);
+  return clamp(evasion / (evasion + swift * EVASION_SWIFT_FACTOR), 0, MAX_DODGE_CHANCE);
+}
+
 /**
- * Resolve an attack. Returns { damage, crit, missed }.
- * The formula is deliberately simple and readable: stronger rarity & higher
- * level raise both HP and Attack, so a rarer butterfly hits harder and lasts longer.
+ * Resolve an attack. Returns { damage, crit, missed, dodged }.
+ * Accuracy is rolled first; a hit can then be dodged using the defender's
+ * Evasion against the attacker's Swift. Higher rarity & level raise stats, so
+ * rarer critters hit harder, dodge more and last longer.
  */
 export function computeDamage(attacker, defender, move, attackerMods, defenderMods, rng = Math.random) {
-  if (rng() > move.acc) return { damage: 0, missed: true, crit: false };
+  if (rng() > move.acc) return { damage: 0, missed: true, dodged: false, crit: false };
   const aStats = getStats(attacker);
   const dStats = getStats(defender);
+  if (rng() < evasionChance(aStats, dStats)) {
+    return { damage: 0, missed: true, dodged: true, crit: false };
+  }
   const atk = aStats.atk * stageMultiplier(attackerMods.atk);
   const def = dStats.def * stageMultiplier(defenderMods.def);
   const rMult = getRarity(attacker).rank;
@@ -866,7 +882,7 @@ export function computeDamage(attacker, defender, move, attackerMods, defenderMo
   const levelGrowth = 1 + 0.075 * (attacker.level - 1);
   let damage = move.power * 0.5 * (atk / def) * levelGrowth * roll;
   if (crit) damage *= 1.45;
-  return { damage: Math.max(1, Math.round(damage)), crit, missed: false };
+  return { damage: Math.max(1, Math.round(damage)), crit, missed: false, dodged: false };
 }
 
 // ---------------------------------------------------------------------------
@@ -889,6 +905,11 @@ export const QUIPS = {
     '{a} misses! {d} politely steps aside.',
     '{move} sails past. Awkward.',
     'A gust at the wrong moment — {a} whiffs completely.',
+  ],
+  dodge: [
+    '{d} reads the move and slips aside — Evasion!',
+    '{move} cuts through empty air as {d} darts clear.',
+    '{d} is just too evasive! {move} sails harmlessly by.',
   ],
   status: [
     '{a} shakes out a cloud of Dazzle Dust. {d} is seeing stars!',
