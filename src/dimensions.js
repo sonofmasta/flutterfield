@@ -1,10 +1,10 @@
 // ---------------------------------------------------------------------------
 // Flutterfield — endless level-gated dimensions
 // ---------------------------------------------------------------------------
-// Every dimension adds +20 to wild-critter levels and raises the level cap by
-// 20. Reaching the cap (Lv. 20 in Dimension 1, Lv. 40 in Dimension 2, ...)
-// unlocks the next dimension. Palettes are generated from a per-dimension hue
-// so the meadow keeps getting a fresh colour forever.
+// Every dimension adds +20 to wild-critter levels and has its own generated
+// colour palette. There is no level cap inside a dimension: raising any owned
+// critter by another 20 levels (Lv. 20, 40, 60, ...) unlocks the next
+// dimension, forever.
 
 export const DIMENSION_LEVEL_STEP = 20;
 export const MAX_CRITTER_LEVEL = 9999;
@@ -39,11 +39,6 @@ export function clampDimension(value) {
 function hueDistance(a, b) {
   const d = Math.abs(a - b) % 360;
   return Math.min(d, 360 - d);
-}
-
-/** Highest level a critter can reach while exploring a given dimension. */
-export function dimensionLevelCap(dimension) {
-  return clampDimension(dimension) * DIMENSION_LEVEL_STEP;
 }
 
 /** Dimension unlocked by owning a critter at this level (Lv20 -> 2, Lv40 -> 3...). */

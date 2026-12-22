@@ -12,7 +12,7 @@ import {
   BAIT_MIN_CHANCE,
 } from './data.js';
 import {
-  DIMENSION_LEVEL_STEP, clampDimension, dimensionIcon, dimensionLevelCap,
+  DIMENSION_LEVEL_STEP, clampDimension, dimensionIcon,
   dimensionName, dimensionTheme, unlockLevelForDimension,
 } from './dimensions.js';
 import {
@@ -82,7 +82,6 @@ let selectedStarterId = STARTER_SPECIES[0]?.id || null;
 let starterNeeded = true;
 let playerPreview = { ok: false, name: '', exists: false, migrated: false, needsStarter: true };
 let dimensionAlert = false;
-let lastCapToastAt = 0;
 let pendingDuelChallenge = null;
 let pendingDuelError = false;
 let pendingTradeLink = null;
@@ -468,7 +467,7 @@ function updateHUD() {
   if (els.dimensionBtn) {
     const [lo] = wildLevelRange('common', dim);
     const [, hi] = wildLevelRange('legendary', dim);
-    els.dimensionBtn.title = `Dimension ${dim} — ${dimTheme.name} · wild critters Lv. ${lo}–${hi} · level cap Lv. ${dimensionLevelCap(dim)}. ${state.unlockedDimension > 1 ? `${state.unlockedDimension} dimensions unlocked — click to travel.` : `Reach Lv. ${DIMENSION_LEVEL_STEP} to unlock Dimension 2.`}`;
+    els.dimensionBtn.title = `Dimension ${dim} — ${dimTheme.name} · wild critters Lv. ${lo}–${hi} · no level cap. ${state.unlockedDimension > 1 ? `${state.unlockedDimension} dimensions unlocked — click to travel.` : `Reach Lv. ${DIMENSION_LEVEL_STEP} with any critter to unlock Dimension 2.`}`;
     els.dimensionBtn.classList.toggle('is-new', dimensionAlert);
     els.dimensionBtn.setAttribute('aria-label', `Dimension ${dim}: ${dimTheme.name}. Open dimensions`);
   }
@@ -591,16 +590,12 @@ function renderPopover() {
   const full = bf.energy >= 100;
   const noNectar = state.nectar < FEED_COST;
   const feedDisabled = full || noNectar;
-  const levelCap = dimensionLevelCap(state.dimension);
-  const atCap = bf.level >= levelCap;
   const goldenCount = state.goldenNectar;
   const goldenXp = goldenNectarXp(state.dimension);
-  const goldenDisabled = goldenCount <= 0 || atCap;
-  const goldenTitle = atCap
-    ? `At the Dimension ${state.dimension} level cap (Lv. ${levelCap}) — travel onward to keep levelling`
-    : goldenCount <= 0
-      ? 'No Golden Nectar — greet honeybees or dragonflies in the meadow to collect some'
-      : `Grants +${goldenXp} XP and +${GOLDEN_NECTAR_BOND} bond — no regular nectar or energy needed`;
+  const goldenDisabled = goldenCount <= 0;
+  const goldenTitle = goldenCount <= 0
+    ? 'No Golden Nectar — greet honeybees or dragonflies in the meadow to collect some'
+    : `Grants +${goldenXp} XP and +${GOLDEN_NECTAR_BOND} bond — no regular nectar or energy needed`;
   const goldenLabel = `✨ Golden Nectar <span style="opacity:.65">· +${goldenXp} XP · ${goldenCount} left</span>`;
   const feedLabel = full ? 'Full of nectar' : `🍯 Feed Nectar <span style="opacity:.65">· ${FEED_COST}</span>`;
   const feedTitle = full ? 'Already full of energy' : noNectar ? 'Not enough nectar — win a duel or catch a wild critter first' : 'Restores 30 energy, +16 XP and +5 bond';
@@ -642,18 +637,9 @@ function renderPopover() {
       <button class="btn btn-ghost" type="button" data-pop-action="dock">To Aviary</button>
       <button class="btn btn-release pop-release" type="button" data-pop-action="release" title="Set ${sp.name} free to make room in the 100-critter collection">🕊️ Release</button>
     </div>
-    <p class="pop-note">${atCap ? `Level cap for Dimension ${state.dimension} is Lv. ${levelCap} — travel to Dimension ${state.dimension + 1} to keep levelling. ` : ''}${isOut ? besideLine : `Dueling costs ${BATTLE_ENERGY} energy. Feed with nectar to restore ${FEED_ENERGY} energy, +${FEED_XP} XP and +${FEED_BOND} bond.`} Golden Nectar from honeybees and dragonflies grants +${goldenXp} XP here (doubles each dimension). Collection ${state.collection.length}/${COLLECTION_MAX}.</p>`;
+    <p class="pop-note">${isOut ? besideLine : `Dueling costs ${BATTLE_ENERGY} energy. Feed with nectar to restore ${FEED_ENERGY} energy, +${FEED_XP} XP and +${FEED_BOND} bond.`} Golden Nectar from honeybees and dragonflies grants +${goldenXp} XP here (doubles each dimension). Collection ${state.collection.length}/${COLLECTION_MAX}.</p>`;
   const c = $('#pop-canvas', els.popover);
   if (c) renderPortrait(c, bf, { fill: 0.92, offsetY: -2, sparkles: rarity.sparkle > 0 ? rarity.sparkle * 4 : 0, time: 1.15 });
-}
-
-function notifyLevelCap(sp) {
-  const now = performance.now();
-  if (now - lastCapToastAt < 4500) return;
-  lastCapToastAt = now;
-  const dim = state.dimension;
-  const cap = dimensionLevelCap(dim);
-  showToast(`${sp.name} is at the Dimension ${dim} level cap (Lv. ${cap}). Travel to Dimension ${dim + 1} to keep levelling!`, 'warn', '🌌');
 }
 
 function handlePopAction(action, id, btn = null) {
@@ -694,8 +680,6 @@ function handlePopAction(action, id, btn = null) {
     if (res.levelUps > 0) {
       sfx.levelUp();
       showToast(`Level up! ${sp.name} reached Lv. ${res.newLevel}.`, 'gold', '✨');
-    } else if (res.atCap) {
-      notifyLevelCap(sp);
     }
     const bar = $('.bar-fill.energy', els.popover);
     bar?.parentElement?.classList.add('pop-feed-flash');
@@ -705,7 +689,6 @@ function handlePopAction(action, id, btn = null) {
     const res = feedGoldenNectar(id);
     if (!res.ok) {
       if (res.reason === 'none') showToast('No Golden Nectar! Greet honeybees or dragonflies in the meadow to collect some.', 'warn', '✨');
-      else if (res.reason === 'cap') notifyLevelCap(sp);
       return;
     }
     sfx.feed();
@@ -713,8 +696,6 @@ function handlePopAction(action, id, btn = null) {
     if (res.levelUps > 0) {
       sfx.levelUp();
       showToast(`Level up! ${sp.name} reached Lv. ${res.newLevel}.`, 'gold', '✨');
-    } else if (res.atCap) {
-      notifyLevelCap(sp);
     }
     const xpBar = $('.bar-fill.xp', els.popover);
     xpBar?.parentElement?.classList.add('pop-feed-flash');
@@ -1455,7 +1436,6 @@ function dimensionCardHTML(dim) {
   const theme = dimensionTheme(dim);
   const unlocked = dim <= state.unlockedDimension;
   const isCurrent = dim === state.dimension;
-  const cap = dimensionLevelCap(dim);
   const [lo] = wildLevelRange('common', dim);
   const [, hi] = wildLevelRange('legendary', dim);
   const unlockLv = unlockLevelForDimension(dim);
@@ -1464,7 +1444,7 @@ function dimensionCardHTML(dim) {
   let action;
   if (isCurrent) action = '<span class="dimension-here">You are here</span>';
   else if (unlocked) action = `<button class="btn btn-primary dimension-travel" type="button" data-travel="${dim}">Travel</button>`;
-  else action = `<span class="dimension-lock">🔒 Reach Lv. ${unlockLv} in Dimension ${dim - 1}</span>`;
+  else action = `<span class="dimension-lock">🔒 Reach Lv. ${unlockLv} with any critter</span>`;
   return `<article class="dimension-card${isCurrent ? ' current' : ''}${unlocked ? '' : ' locked'}" style="--card-accent:${theme.accent};--card-deep:${theme.accentDeep};--card-soft:${theme.accentSoft};--card-glow:${theme.accentGlow};--card-swatch:${theme.swatch}">
     <div class="dimension-swatch" aria-hidden="true"><span>${theme.icon}</span></div>
     <div class="dimension-info">
@@ -1473,7 +1453,7 @@ function dimensionCardHTML(dim) {
       <p>${theme.blurb}</p>
       <div class="dimension-meta">
         <span class="dim-chip">Wild Lv. ${lo}–${hi}</span>
-        <span class="dim-chip">Level cap Lv. ${cap}</span>
+        <span class="dim-chip">No level cap</span>
       </div>
       ${unlocked ? '' : `<div class="dimension-progress"><div class="bar-track"><div class="bar-fill xp" style="width:${progress}%"></div></div><small>Highest critter Lv. ${highest} / ${unlockLv}</small></div>`}
     </div>
@@ -1485,7 +1465,6 @@ function renderDimensions() {
   if (!activeModal || activeModal.type !== 'dimensions') return;
   const dim = clampDimension(state.dimension);
   const theme = dimensionTheme(dim);
-  const cap = dimensionLevelCap(dim);
   const highest = highestOwnedLevel();
   const nextDim = state.unlockedDimension + 1;
   const nextUnlockLv = unlockLevelForDimension(nextDim);
@@ -1500,19 +1479,19 @@ function renderDimensions() {
         <div class="dimension-head">
           <div class="eyebrow">Endless meadow</div>
           <h2>Dimensions</h2>
-          <p>You are exploring <b>Dimension ${dim} · ${theme.name}</b>. Each new dimension has its own colour palette and wild critters <b>+${DIMENSION_LEVEL_STEP} levels</b> higher. Reaching a dimension's level cap unlocks the next one — forever.</p>
+          <p>You are exploring <b>Dimension ${dim} · ${theme.name}</b>. Each new dimension has its own colour palette and wild critters <b>+${DIMENSION_LEVEL_STEP} levels</b> higher. There is <b>no level cap</b> — keep raising any critter and every ${DIMENSION_LEVEL_STEP} levels unlocks the next dimension, forever.</p>
           <div class="dimension-summary">
             <span class="summary-pill">${theme.icon} Current <strong>Dimension ${dim}</strong></span>
             <span class="summary-pill">🌌 Unlocked <strong>${state.unlockedDimension}</strong></span>
             <span class="summary-pill">🏅 Highest critter <strong>Lv. ${highest}</strong></span>
           </div>
           <div class="dimension-next">
-            <div class="dimension-next-row"><span>Next unlock: <b>Dimension ${nextDim} · ${dimensionName(nextDim)}</b></span><span>Reach Lv. ${nextUnlockLv} in Dimension ${nextDim - 1}</span></div>
+            <div class="dimension-next-row"><span>Next unlock: <b>Dimension ${nextDim} · ${dimensionName(nextDim)}</b></span><span>Reach Lv. ${nextUnlockLv} with any critter</span></div>
             <div class="bar-track"><div class="bar-fill xp" style="width:${nextPct}%"></div></div>
           </div>
         </div>
         <div class="dimension-list">${dims.map((d) => dimensionCardHTML(d)).join('')}</div>
-        <div class="dimension-foot">Your level cap here is <b>Lv. ${cap}</b>. Feed, duel and raise caterpillars to level up — then travel onward.</div>
+        <div class="dimension-foot">No level cap here — feed, duel and raise caterpillars to level up. Every ${DIMENSION_LEVEL_STEP} levels on your highest critter unlocks another dimension.</div>
       </div>
     </div>`;
   const backdrop = $('[data-backdrop]', els.modalRoot);
@@ -2658,16 +2637,12 @@ function buildAviaryCard(bf, inDock, isOut) {
   const sp = getSpecies(bf), rarity = getRarity(bf), stats = getStats(bf), xp = xpInfo(bf);
   const full = bf.energy >= 100, noNectar = state.nectar < FEED_COST;
   const feedDisabled = full || noNectar;
-  const levelCap = dimensionLevelCap(state.dimension);
-  const atCap = bf.level >= levelCap;
   const feedTitle = full ? 'Already full of energy' : noNectar ? 'Not enough nectar' : 'Restores 30 energy, +16 XP and +5 bond';
-  const goldenDisabled = state.goldenNectar <= 0 || atCap;
+  const goldenDisabled = state.goldenNectar <= 0;
   const goldenXp = goldenNectarXp(state.dimension);
-  const goldenTitle = atCap
-    ? `At the Dimension ${state.dimension} level cap (Lv. ${levelCap}) — travel onward to keep levelling`
-    : state.goldenNectar <= 0
-      ? 'No Golden Nectar — greet honeybees or dragonflies in the meadow to collect some'
-      : `Grants +${goldenXp} XP and +${GOLDEN_NECTAR_BOND} bond`;
+  const goldenTitle = state.goldenNectar <= 0
+    ? 'No Golden Nectar — greet honeybees or dragonflies in the meadow to collect some'
+    : `Grants +${goldenXp} XP and +${GOLDEN_NECTAR_BOND} bond`;
   let dockBtn;
   if (inDock) dockBtn = `<button class="btn btn-ghost" type="button" data-avi-action="dock" data-id="${bf.id}">To Aviary</button>`;
   else dockBtn = `<button class="btn btn-secondary" type="button" data-avi-action="dock" data-id="${bf.id}" ${state.dock.length >= DOCK_MAX ? 'disabled title="Your dock is full"' : ''}>${state.dock.length >= DOCK_MAX ? 'Dock full' : 'Move to Dock'}</button>`;
@@ -2691,7 +2666,6 @@ function buildAviaryCard(bf, inDock, isOut) {
       <div class="pop-bar-row"><span class="pop-bar-label">✦ XP</span><div class="bar-track"><div class="bar-fill xp" style="width:${xp.pct}%"></div></div><span class="pop-bar-val">${xp.xp} / ${xp.need}</span></div>
       <div class="pop-bar-row"><span class="pop-bar-label"><span class="pop-heart">♥</span> Bond</span><div class="bar-track"><div class="bar-fill bond" style="width:${bf.bond}%"></div></div><span class="pop-bar-val">${bf.bond} / 100</span></div>
     </div>
-    ${atCap ? `<div class="avi-cap-note">🌌 Level cap for Dimension ${state.dimension} · Lv. ${levelCap} — travel onward to keep levelling.</div>` : ''}
     <div class="guide-meta-row">
       <span class="mini-stat">Vigor ${stats.hp}</span><span class="mini-stat">Attack ${stats.atk}</span><span class="mini-stat">Guard ${stats.def}</span><span class="mini-stat">Swift ${stats.spd}</span><span class="mini-stat">Evasion ${stats.evasion}</span>
     </div>
@@ -2975,18 +2949,15 @@ function renderAviary(preserveScroll = false) {
       sfx.feed();
       showToast(`${sp.name}: +${res.energyGained} energy · +${res.xpGain} XP · +${FEED_BOND_DISPLAY} bond`, 'good', '🍯');
       if (res.levelUps > 0) { sfx.levelUp(); showToast(`Level up! ${sp.name} reached Lv. ${res.newLevel}.`, 'gold', '✨'); }
-      else if (res.atCap) notifyLevelCap(sp);
     } else if (action === 'golden-feed') {
       const res = feedGoldenNectar(id);
       if (!res.ok) {
         if (res.reason === 'none') showToast('No Golden Nectar! Greet honeybees or dragonflies in the meadow to collect some.', 'warn', '✨');
-        else if (res.reason === 'cap') notifyLevelCap(sp);
         return;
       }
       sfx.feed();
       showToast(`${sp.name}: Golden Nectar · +${res.xpGain} XP · +${res.bondGain} bond`, 'good', '✨');
       if (res.levelUps > 0) { sfx.levelUp(); showToast(`Level up! ${sp.name} reached Lv. ${res.newLevel}.`, 'gold', '✨'); }
-      else if (res.atCap) notifyLevelCap(sp);
     } else if (action === 'dock') {
       const res = toggleDock(id);
       if (!res.ok) { showToast('Your dock is full (5/5). Send one critter to the aviary first.', 'warn', '🪹'); return; }
@@ -3141,8 +3112,8 @@ function renderHelp() {
           <div class="help-card"><span class="help-ico">🧭</span><div><h3>Glide around the meadow</h3><p><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> or arrow keys to glide, <kbd>Shift</kbd> to dash. Drag to look around and scroll to zoom. Click the <b>Meadow Map</b> to fly there. Wild butterflies, moths, caterpillars and hidden pupae keep regenerating around the meadow — and snails, bees &amp; dragonflies are friendly locals you can say hello to: look for their peach, gold and teal markers on the map. Rare <b>special bees, snails and dragonflies</b> shimmer in the meadow as diamond gems and can be approached and caught too!</p></div></div>
           <div class="help-card"><span class="help-ico">🦋</span><div><h3>Approach &amp; catch</h3><p>Get close to a wild butterfly, moth, special bee, snail or dragonfly — when a glowing ring appears, press <kbd>E</kbd>, click it, or use the approach prompt. Catch odds depend on rarity; a failed swing lets it escape for a while. Your collection is capped at <b>${COLLECTION_MAX}</b> adults, so release critters you don't need to make room.<br><br><b>Sweet Bait 🍬</b> — in an encounter, press <b>Scatter Sweet Bait</b> before swinging to sharply raise catch chance (to at least <b>${Math.round(BAIT_MIN_CHANCE * 100)}%</b>, up to 97%) without needing to win a duel. You start with ${BAIT_START}; garden snails share more.</p></div></div>
           <div class="help-card"><span class="help-ico">⚔️</span><div><h3>Send out a critter to duel</h3><p>In an encounter, choose <b>Send Out</b> instead of catching. Pick a fighter from your dock and duel side-by-side. Dueling costs ${BATTLE_ENERGY} energy; winning earns nectar, XP and calms the wild critter, boosting its catch chance by up to +34%.<br><br><b>Stats:</b> Vigor (HP), Attack, Guard (damage reduction), Swift (turn order) and <b>Evasion</b> — a chance to dodge an incoming attack outright, pitting the defender's Evasion against the attacker's Swift.</p></div></div>
-          <div class="help-card"><span class="help-ico">🍯</span><div><h3>Feed your dock</h3><p>Tap a critter in your dock, then <b>Feed Nectar</b> (${FEED_COST} nectar): +${FEED_ENERGY} energy, +${FEED_XP} XP and +${FEED_BOND} bond. Tired critters (under ${BATTLE_ENERGY} energy) can't duel until fed. Feeding can trigger a level-up!<br><br><b>Golden Nectar ✨</b> is a special honey from <b>honeybees and dragonflies</b> — feed a drop to any critter for <b>+${goldenNectarXp(state.dimension)} XP</b> and +${GOLDEN_NECTAR_BOND} bond in Dimension ${clampDimension(state.dimension)}. Its XP <b>doubles each dimension</b> (+${GOLDEN_NECTAR_XP} in Dimension 1, +${GOLDEN_NECTAR_XP * 2} in Dimension 2, +${GOLDEN_NECTAR_XP * 4} in Dimension 3, ...). It costs no regular nectar, works even at full energy, and pauses at the dimension's level cap.</p></div></div>
-          <div class="help-card"><span class="help-ico">🌌</span><div><h3>Endless dimensions</h3><p>When any critter reaches <b>Lv. ${DIMENSION_LEVEL_STEP}</b>, <b>Dimension 2</b> unlocks. Reach <b>Lv. ${DIMENSION_LEVEL_STEP * 2}</b> in Dimension 2 to unlock Dimension 3, then Lv. ${DIMENSION_LEVEL_STEP * 3} in Dimension 3, and so on forever. Every dimension has its own colour palette, wild critters <b>+${DIMENSION_LEVEL_STEP} levels</b> stronger, and a level cap of <b>Lv. ${DIMENSION_LEVEL_STEP} × dimension</b>. Travel any time from the <b>Dimension</b> button in the HUD.</p></div></div>
+          <div class="help-card"><span class="help-ico">🍯</span><div><h3>Feed your dock</h3><p>Tap a critter in your dock, then <b>Feed Nectar</b> (${FEED_COST} nectar): +${FEED_ENERGY} energy, +${FEED_XP} XP and +${FEED_BOND} bond. Tired critters (under ${BATTLE_ENERGY} energy) can't duel until fed. Feeding can trigger a level-up!<br><br><b>Golden Nectar ✨</b> is a special honey from <b>honeybees and dragonflies</b> — feed a drop to any critter for <b>+${goldenNectarXp(state.dimension)} XP</b> and +${GOLDEN_NECTAR_BOND} bond in Dimension ${clampDimension(state.dimension)}. Its XP <b>doubles each dimension</b> (+${GOLDEN_NECTAR_XP} in Dimension 1, +${GOLDEN_NECTAR_XP * 2} in Dimension 2, +${GOLDEN_NECTAR_XP * 4} in Dimension 3, ...). It costs no regular nectar, works even at full energy, and there is no level cap to pause it.</p></div></div>
+          <div class="help-card"><span class="help-ico">🌌</span><div><h3>Endless dimensions</h3><p>When any critter reaches <b>Lv. ${DIMENSION_LEVEL_STEP}</b>, <b>Dimension 2</b> unlocks. Reach <b>Lv. ${DIMENSION_LEVEL_STEP * 2}</b> with any critter to unlock Dimension 3, then Lv. ${DIMENSION_LEVEL_STEP * 3}, and so on forever. Every dimension has its own colour palette, wild critters <b>+${DIMENSION_LEVEL_STEP} levels</b> stronger, and there is <b>no level cap</b> — keep levelling in any dimension. Travel any time from the <b>Dimension</b> button in the HUD.</p></div></div>
           <div class="help-card"><span class="help-ico">⚔️</span><div><h3>Friend Duels</h3><p>Open the <b>⚔️</b> button in the HUD for two modes. <b>Share a Challenge / Battle a Friend</b> sends a link or code so anyone can battle an AI copy of your docked critter anytime. <b>🟢 Live Duel</b> creates a 6-character room code — your friend joins with the code and you fight in real time over WebRTC, each controlling your own critter and picking a move every turn. Live duels need both players online with internet access; both modes cost ${BATTLE_ENERGY} energy and wins earn nectar, XP and bond.</p></div></div>
           <div class="help-card"><span class="help-ico">🔁</span><div><h3>Friend Trades</h3><p>Open the <b>🔁</b> button in the HUD to trade critters with friends. Offer any docked critter and share the trade link/code; your friend opens it, picks one of their docked critters to give in return, and receives yours right away. They then get a return code — saved under the <b>📤 Returns</b> tab so it can't be lost — and you open it to hand over your offered critter, receive theirs and complete the swap. High-level traded critters immediately unlock matching dimensions. Trades preserve species, level, stats seed, XP, bond and energy, work at the ${COLLECTION_MAX}-critter cap, and need no server.</p></div></div>
           <div class="help-card"><span class="help-ico">🏡</span><div><h3>Dock of five, 100 collection &amp; Release</h3><p>Your dock holds five adults; extra catches wait in the aviary. The whole collection (dock + aviary) is capped at <b>${COLLECTION_MAX}</b> critters — catches and emergences pause at ${COLLECTION_MAX}/${COLLECTION_MAX} until you <b>Release</b> one from a card or dock popover. Released critters head back into the meadow and free a slot; releasing a full collection lets waiting chrysalises open right away.</p></div></div>
@@ -3627,13 +3598,13 @@ function enterMeadow() {
   updateHUD();
   renderDock();
   updateDockOffset();
-  // A pre-dimensions save (or one loaded above the current cap) unlocks its
-  // next dimension silently in sanitize(), so make the way forward obvious.
+  // A pre-dimensions save (or one loaded with unlocked dimensions) gets a
+  // nudge toward the next available dimension once per session.
   if (state.unlockedDimension > state.dimension) {
-    const cap = dimensionLevelCap(state.dimension);
     const highest = highestOwnedLevel();
-    if (highest >= cap) {
-      const nextDim = Math.min(state.dimension + 1, state.unlockedDimension);
+    const nextDim = Math.min(state.dimension + 1, state.unlockedDimension);
+    const unlockLv = unlockLevelForDimension(nextDim);
+    if (highest >= unlockLv) {
       const th = dimensionTheme(nextDim);
       const promptKey = `ff-dim-${nextDim}-prompted:${cleanPlayerName(playerName).toLowerCase()}`;
       let alreadyPrompted = false;
@@ -3646,7 +3617,7 @@ function enterMeadow() {
       setTimeout(() => {
         if (!started || activeBattle) return;
         sfx.levelUp();
-        showToast(`Dimension ${nextDim} — ${th.name} is unlocked! Your Lv. ${highest} critter is at or above the Dimension ${state.dimension} cap (Lv. ${cap}).`, 'gold', th.icon);
+        showToast(`Dimension ${nextDim} — ${th.name} is unlocked! Your highest critter is Lv. ${highest}. Open the Dimension button to travel.`, 'gold', th.icon);
       }, 1400);
       if (!alreadyPrompted) {
         setTimeout(() => {

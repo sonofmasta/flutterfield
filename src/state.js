@@ -6,7 +6,7 @@ import {
   wildLevelRange,
 } from './data.js';
 import {
-  MAX_CRITTER_LEVEL, clampDimension, dimensionForLevel, dimensionLevelCap,
+  MAX_CRITTER_LEVEL, clampDimension, dimensionForLevel,
 } from './dimensions.js';
 
 const SAVE_KEY = 'flutterfield-save-v1';
@@ -729,17 +729,18 @@ export function toggleCompanion(id) {
 
 export function gainXp(bf, amount) {
   const oldLevel = bf.level;
-  const cap = dimensionLevelCap(state.dimension);
   bf.xp += amount;
   let levelUps = 0;
-  while (bf.level < cap && bf.xp >= xpNeeded(bf.level)) {
+  // Dimensions have no level cap — critters can keep levelling in any
+  // dimension up to the save's technical maximum.
+  while (bf.level < MAX_CRITTER_LEVEL && bf.xp >= xpNeeded(bf.level)) {
     bf.xp -= xpNeeded(bf.level);
     bf.level += 1;
     levelUps += 1;
   }
-  if (bf.level >= cap) bf.xp = Math.min(bf.xp, xpNeeded(bf.level));
+  if (bf.level >= MAX_CRITTER_LEVEL) bf.xp = Math.min(bf.xp, xpNeeded(bf.level));
   if (levelUps > 0) checkDimensionUnlocks();
-  return { levelUps, oldLevel, newLevel: bf.level, atCap: bf.level >= cap };
+  return { levelUps, oldLevel, newLevel: bf.level, atCap: bf.level >= MAX_CRITTER_LEVEL };
 }
 
 export function feedButterfly(id) {
@@ -784,8 +785,6 @@ export function feedGoldenNectar(id) {
   const bf = getButterfly(id);
   if (!bf) return { ok: false, reason: 'missing' };
   if (state.goldenNectar <= 0) return { ok: false, reason: 'none' };
-  const cap = dimensionLevelCap(state.dimension);
-  if (bf.level >= cap) return { ok: false, reason: 'cap', cap };
   state.goldenNectar -= 1;
   bf.bond = Math.min(100, bf.bond + GOLDEN_NECTAR_BOND);
   const xpGain = goldenNectarXp(state.dimension);
