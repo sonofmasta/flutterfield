@@ -1527,3 +1527,23 @@ kbd {
   .trade-swap { grid-template-columns: 1fr; }
   .trade-arrow { transform: rotate(90deg); padding: 1px 0; }
 }
+
+/* Friend Trades — saved return codes */
+.trade-return-list { display: flex; flex-direction: column; gap: 10px; }
+.trade-return-card {
+  background: rgba(255, 255, 255, 0.62); border: 1.5px solid rgba(44, 36, 51, 0.08);
+  border-radius: 16px; padding: 11px 12px;
+}
+.trade-return-head { display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; align-items: center; margin-bottom: 6px; }
+.trade-return-side { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.trade-return-side small { font-size: 9px; font-weight: 750; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-faint); }
+.trade-return-side strong { font-family: var(--font-display); font-size: 15px; font-weight: 650; line-height: 1.15; }
+.trade-return-side strong span { font-family: var(--font-ui); font-size: 10.5px; font-weight: 550; color: var(--ink-soft); }
+.trade-return-card .duel-field-label { margin-top: 6px; }
+.trade-return-foot { display: flex; justify-content: flex-end; margin-top: 7px; }
+.trade-return-dismiss { padding: 5px 9px; font-size: 11px; border-radius: 9px; }
+.trade-return-dismiss.armed { color: #8f2d1e; border-color: rgba(178, 74, 54, 0.4); background: rgba(231, 122, 92, 0.12); }
+@media (max-width: 760px) {
+  .trade-return-head { grid-template-columns: 1fr; }
+  .trade-return-head .trade-arrow { transform: rotate(90deg); justify-self: start; }
+}

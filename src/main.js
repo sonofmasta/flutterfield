@@ -20,7 +20,7 @@ import {
   GOLDEN_NECTAR_XP, GOLDEN_NECTAR_BOND, BAIT_START,
   FEEDS_TO_PUPATE, CHRYSALIS_MS, FEED_LEAVES_COST, LEAVES_CAP, LEAVES_REGEN_MS, GRAPHICS_MODES, PLAYER_NAME_MAX,
   getDock, getReserve, getCompanion, getButterfly, markSeen, addCaught, addWildCaterpillar,
-  addFoundChrysalis, releaseButterfly, giftFromFriend, tradeCritters,
+  addFoundChrysalis, releaseButterfly, giftFromFriend, tradeCritters, addTradeReturn, dismissTradeReturn,
   feedButterfly, feedGoldenNectar, feedCaterpillar, regenLeaves, processEmergence, getNurseryItem, nurseryCounts,
   toggleDock, toggleCompanion, spendBattleEnergy, discoveredCount, seenCount, resetGame, setSound,
   setGraphicsMode, xpInfo, canChooseStarter, grantStarterButterfly, goldenNectarXp, spendBait,
@@ -469,6 +469,12 @@ function updateHUD() {
     els.dimensionBtn.classList.toggle('is-new', dimensionAlert);
     els.dimensionBtn.setAttribute('aria-label', `Dimension ${dim}: ${dimTheme.name}. Open dimensions`);
   }
+  const returnCount = Array.isArray(state.tradeReturns) ? state.tradeReturns.length : 0;
+  $$('[data-open-trade]').forEach((b) => {
+    b.title = returnCount
+      ? `Friend Trades — ${returnCount} return code${returnCount === 1 ? '' : 's'} waiting to send`
+      : 'Friend Trades — swap critters with friends';
+  });
   updateSoundUI();
   updateDockOffset();
 }
@@ -1819,8 +1825,9 @@ function openTradeModal(tab = 'offer', incoming = null) {
   const dock = getDock();
   const companion = getCompanion();
   const shareId = companion && dock.some((b) => b.id === companion.id) ? companion.id : (dock[0]?.id || null);
+  const validTab = tab === 'incoming' || tab === 'returns' ? tab : 'offer';
   activeModal = {
-    type: 'trade', loop: null, tab: incoming ? 'incoming' : (tab === 'incoming' ? 'incoming' : 'offer'),
+    type: 'trade', loop: null, tab: incoming ? 'incoming' : validTab,
     incoming: incoming || null, shareId, selectedId: null, pasteError: '', inputCode: '', result: null,
   };
   renderTradeModal();
@@ -1975,6 +1982,44 @@ function tradeSwapHTML(gave, received) {
   </div>`;
 }
 
+function renderTradeReturns() {
+  const list = Array.isArray(state.tradeReturns) ? state.tradeReturns : [];
+  if (!list.length) {
+    return `<div class="duel-empty">No pending returns. When you accept a friend's offer, the return link/code containing the critter you gave is saved here automatically — so you can copy it again any time until your friend completes the swap.</div>`;
+  }
+  const cards = list.map((r, i) => {
+    const gaveSp = SPECIES_BY_ID[r.gaveSpeciesId];
+    const recvSp = SPECIES_BY_ID[r.receivedSpeciesId];
+    if (!gaveSp || !recvSp) return '';
+    const gaveR = RARITIES[gaveSp.rarity], recvR = RARITIES[recvSp.rarity];
+    const link = buildTradeLink(r.code);
+    return `<article class="trade-return-card rarity-${gaveSp.rarity}">
+      <div class="trade-return-head">
+        <div class="trade-return-side"><small>You gave</small><strong>${gaveSp.art.icon} ${escapeHtml(gaveSp.name)} <span>${gaveR.name} · Lv. ${r.gaveLevel}</span></strong></div>
+        <span class="trade-arrow" aria-hidden="true">⇄</span>
+        <div class="trade-return-side"><small>For</small><strong>${recvSp.art.icon} ${escapeHtml(recvSp.name)} <span>${recvR.name} · Lv. ${r.receivedLevel}</span></strong></div>
+      </div>
+      <p class="duel-ch-note">Send this return link or code to <b>${escapeHtml(r.to)}</b> so they receive your ${escapeHtml(gaveSp.name)} and complete the swap.</p>
+      <label class="duel-field-label" for="trade-ret-link-${i}">Return link for ${escapeHtml(r.to)}</label>
+      <div class="duel-copy-row">
+        <input class="duel-copy-input" id="trade-ret-link-${i}" type="text" readonly value="${escapeHtml(link)}" aria-label="Return link for ${escapeHtml(r.to)}" />
+        <button class="btn btn-gold duel-copy-btn" type="button" data-trade-copy-dyn="trade-ret-link-${i}" data-trade-copy-label="Return link">Copy Link</button>
+      </div>
+      <label class="duel-field-label" for="trade-ret-code-${i}">Or the short return code</label>
+      <div class="duel-copy-row">
+        <input class="duel-copy-input" id="trade-ret-code-${i}" type="text" readonly value="${escapeHtml(r.code)}" aria-label="Return code for ${escapeHtml(r.to)}" />
+        <button class="btn btn-secondary duel-copy-btn" type="button" data-trade-copy-dyn="trade-ret-code-${i}" data-trade-copy-label="Return code">Copy Code</button>
+      </div>
+      <div class="trade-return-foot">
+        <button class="btn btn-ghost trade-return-dismiss" type="button" data-trade-dismiss="${i}" title="Remove this saved return code">Dismiss</button>
+      </div>
+    </article>`;
+  }).join('');
+  return `
+    <p class="duel-lede">These return codes hold critters you gave when you accepted a friend's offer. Send the link or code to finish the swap — it stays saved here until you dismiss it, even after closing or reloading the game.</p>
+    <div class="trade-return-list">${cards}</div>`;
+}
+
 function tradeUnlockNoteHTML(res) {
   const from = Number(res.unlockedFrom) || 1;
   const to = Number(res.unlockedTo) || 1;
@@ -2005,7 +2050,7 @@ function renderTradeResult(m) {
           <input class="duel-copy-input" id="trade-return-code-input" type="text" readonly value="${escapeHtml(res.returnCode || '')}" aria-label="Return trade code" />
           <button class="btn btn-secondary duel-copy-btn" type="button" data-trade-copy="return-code">Copy Code</button>
         </div>
-        <p class="duel-share-note">Keep this code safe! It's how ${owner} claims your critter and hands theirs over.</p>
+        <p class="duel-share-note">Keep this code safe! It's how ${owner} claims your critter and hands theirs over — it's also saved under the 📤 Returns tab so you can copy it again any time.</p>
       </div>
       <div class="duel-actions-row">
         <button class="btn btn-primary" type="button" data-close-modal>Done — back to the meadow</button>
@@ -2048,6 +2093,16 @@ function acceptTradeOffer() {
   }
   const returnCode = encodeTradeReturn(playerName || 'A keeper', gaveSnapshot, incoming.name, incoming.critter);
   const returnLink = returnCode ? buildTradeLink(returnCode) : '';
+  if (returnCode) {
+    addTradeReturn({
+      code: returnCode,
+      to: incoming.name,
+      gaveSpeciesId: gaveSnapshot.speciesId,
+      gaveLevel: gaveSnapshot.level,
+      receivedSpeciesId: incoming.critter.speciesId,
+      receivedLevel: incoming.critter.level,
+    });
+  }
   m.result = {
     type: 'accepted', ownerName: incoming.name, gave: gaveSnapshot, received: res.received,
     returnCode, returnLink, isNewSpecies: res.isNewSpecies,
@@ -2055,7 +2110,7 @@ function acceptTradeOffer() {
   };
   sfx.levelUp();
   sfx.pickup();
-  showToast(`Trade accepted! You received ${getSpecies(incoming.critter).name}. Send the return code to ${incoming.name}.`, 'gold', '🤝');
+  showToast(`Trade accepted! You received ${getSpecies(incoming.critter).name}. Return code saved under Returns — send it to ${incoming.name}.`, 'gold', '🤝');
   renderTradeModal();
 }
 
@@ -2102,12 +2157,14 @@ function renderTradeModal() {
   if (m.result) {
     body = renderTradeResult(m);
   } else {
-    const tab = m.tab === 'incoming' ? 'incoming' : 'offer';
+    const tab = ['incoming', 'returns'].includes(m.tab) ? m.tab : 'offer';
     m.tab = tab;
-    body = tab === 'incoming' ? renderTradeIncoming(m, dock) : renderTradeShare(m, dock);
+    body = tab === 'incoming' ? renderTradeIncoming(m, dock) : tab === 'returns' ? renderTradeReturns() : renderTradeShare(m, dock);
+    const returnsCount = Array.isArray(state.tradeReturns) ? state.tradeReturns.length : 0;
     tabs = `<div class="tabs duel-tabs" role="tablist">
       <button class="tab-btn ${tab === 'offer' ? 'active' : ''}" type="button" role="tab" aria-selected="${tab === 'offer'}" data-trade-tab="offer">🔁 Trade Offer</button>
       <button class="tab-btn ${tab === 'incoming' ? 'active' : ''}" type="button" role="tab" aria-selected="${tab === 'incoming'}" data-trade-tab="incoming">📥 Incoming Trade${m.incoming ? ' <span>1</span>' : ''}</button>
+      <button class="tab-btn ${tab === 'returns' ? 'active' : ''}" type="button" role="tab" aria-selected="${tab === 'returns'}" data-trade-tab="returns">📤 Returns${returnsCount ? ` <span>${returnsCount}</span>` : ''}</button>
     </div>`;
   }
   els.modalRoot.innerHTML = `
@@ -2166,6 +2223,26 @@ function renderTradeModal() {
     const which = b.dataset.tradeCopy;
     const input = $(copyInputs[which] || '', els.modalRoot);
     if (input) copyDuelText(input.value, copyLabels[which] || 'Code', input);
+  }));
+  $$('[data-trade-copy-dyn]', backdrop).forEach((b) => b.addEventListener('click', () => {
+    const input = $(`#${b.dataset.tradeCopyDyn}`, els.modalRoot);
+    if (input) copyDuelText(input.value, b.dataset.tradeCopyLabel || 'Code', input);
+  }));
+  $$('[data-trade-dismiss]', backdrop).forEach((b) => b.addEventListener('click', () => {
+    const idx = Number(b.dataset.tradeDismiss);
+    const rec = Array.isArray(state.tradeReturns) ? state.tradeReturns[idx] : null;
+    if (!rec) return;
+    if (b.dataset.confirm !== '1') {
+      sfx.click();
+      b.dataset.confirm = '1';
+      b.classList.add('armed');
+      b.textContent = 'Click again to dismiss';
+      return;
+    }
+    sfx.click();
+    dismissTradeReturn(rec.code);
+    showToast('Saved return code dismissed.', '', '🔁');
+    renderTradeModal();
   }));
   const pasteForm = $('#trade-paste-form', backdrop);
   if (pasteForm) {
@@ -2696,7 +2773,7 @@ function renderHelp() {
           <div class="help-card"><span class="help-ico">🍯</span><div><h3>Feed your dock</h3><p>Tap a critter in your dock, then <b>Feed Nectar</b> (${FEED_COST} nectar): +${FEED_ENERGY} energy, +${FEED_XP} XP and +${FEED_BOND} bond. Tired critters (under ${BATTLE_ENERGY} energy) can't duel until fed. Feeding can trigger a level-up!<br><br><b>Golden Nectar ✨</b> is a special honey from <b>honeybees and dragonflies</b> — feed a drop to any critter for <b>+${goldenNectarXp(state.dimension)} XP</b> and +${GOLDEN_NECTAR_BOND} bond in Dimension ${clampDimension(state.dimension)}. Its XP <b>doubles each dimension</b> (+${GOLDEN_NECTAR_XP} in Dimension 1, +${GOLDEN_NECTAR_XP * 2} in Dimension 2, +${GOLDEN_NECTAR_XP * 4} in Dimension 3, ...). It costs no regular nectar, works even at full energy, and pauses at the dimension's level cap.</p></div></div>
           <div class="help-card"><span class="help-ico">🌌</span><div><h3>Endless dimensions</h3><p>When any critter reaches <b>Lv. ${DIMENSION_LEVEL_STEP}</b>, <b>Dimension 2</b> unlocks. Reach <b>Lv. ${DIMENSION_LEVEL_STEP * 2}</b> in Dimension 2 to unlock Dimension 3, then Lv. ${DIMENSION_LEVEL_STEP * 3} in Dimension 3, and so on forever. Every dimension has its own colour palette, wild critters <b>+${DIMENSION_LEVEL_STEP} levels</b> stronger, and a level cap of <b>Lv. ${DIMENSION_LEVEL_STEP} × dimension</b>. Travel any time from the <b>Dimension</b> button in the HUD.</p></div></div>
           <div class="help-card"><span class="help-ico">⚔️</span><div><h3>Friend Duels</h3><p>Open the <b>⚔️</b> button in the HUD to share a challenge link or short code for any critter in your dock — bees, snails, dragonflies, butterflies or moths. Anyone who opens it picks a fighter from their own dock and battles an AI copy of your champion from anywhere in the world; no server or sign-in needed. Friendly duels cost ${BATTLE_ENERGY} energy and wins earn nectar, XP and bond.</p></div></div>
-          <div class="help-card"><span class="help-ico">🔁</span><div><h3>Friend Trades</h3><p>Open the <b>🔁</b> button in the HUD to trade critters with friends. Offer any docked critter and share the trade link/code; your friend opens it, picks one of their docked critters to give in return, and receives yours right away. They then get a return code — open it to hand over your offered critter and receive theirs, completing the swap. Trades preserve species, level, stats seed, XP, bond and energy, work at the ${COLLECTION_MAX}-critter cap, and need no server.</p></div></div>
+          <div class="help-card"><span class="help-ico">🔁</span><div><h3>Friend Trades</h3><p>Open the <b>🔁</b> button in the HUD to trade critters with friends. Offer any docked critter and share the trade link/code; your friend opens it, picks one of their docked critters to give in return, and receives yours right away. They then get a return code — saved under the <b>📤 Returns</b> tab so it can't be lost — and you open it to hand over your offered critter, receive theirs and complete the swap. High-level traded critters immediately unlock matching dimensions. Trades preserve species, level, stats seed, XP, bond and energy, work at the ${COLLECTION_MAX}-critter cap, and need no server.</p></div></div>
           <div class="help-card"><span class="help-ico">🏡</span><div><h3>Dock of five, 100 collection &amp; Release</h3><p>Your dock holds five adults; extra catches wait in the aviary. The whole collection (dock + aviary) is capped at <b>${COLLECTION_MAX}</b> critters — catches and emergences pause at ${COLLECTION_MAX}/${COLLECTION_MAX} until you <b>Release</b> one from a card or dock popover. Released critters head back into the meadow and free a slot; releasing a full collection lets waiting chrysalises open right away.</p></div></div>
           <div class="help-card"><span class="help-ico">✨</span><div><h3>Set out a companion</h3><p>Use <b>Set Out</b> on a docked critter to have it flutter or crawl beside you in the meadow. Rare, Epic and Legendary species really do sparkle — the rarer they are, the stronger and sparklier.</p></div></div>
           <div class="help-card wide"><span class="help-ico">🐛</span><div><h3>Caterpillars, hidden chrysalises &amp; meadow friends</h3><p>Every butterfly and moth starts life as a caterpillar! Pick up wiggly caterpillars near flower drifts (lime dots on the map), then feed them leaves in the <b>Nursery</b> — ${FEED_LEAVES_COST} leaves per meal, ${FEEDS_TO_PUPATE} meals to pupate into a jade chrysalis or silken cocoon. They open on their own about ${Math.round(CHRYSALIS_MS / 1000)}s later at a random level. Leaves regrow every ${Math.round(LEAVES_REGEN_MS / 1000)}s, up to ${LEAVES_CAP}. Special bees, snails &amp; dragonflies (diamond gems on the map) don't pass through a nursery — catch them wild!<br><br><b>Hidden pupae:</b> keep an eye out for a glint tucked under a tree, flower drift or leafy nook — a wild chrysalis or cocoon you can investigate with <kbd>E</kbd> and take to the Nursery (it's already pupated and emerges in roughly 15–25s).<br><br><b>Meadow friends:</b> get close to an ordinary garden snail 🐌, honeybee 🐝 or dragonfly 🐉 and press <kbd>E</kbd> to say hello. A snail shares a leaf and a pinch of <b>Sweet Bait</b> (+1 🍃 &amp; +1 🍬), a honeybee shares a drop of <b>Golden Nectar</b> (+1 ✨ — feed it to a critter for bonus XP), and a dragonfly brings nectar, a leaf and a drop of <b>Golden Nectar</b> (+1 🍯 &amp; +1 🍃 &amp; +1 ✨) — then each needs a short rest before another greeting.</p></div></div>

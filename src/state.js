@@ -61,6 +61,7 @@ function defaults() {
     starterSpeciesId: null,
     dimension: 1,
     unlockedDimension: 1,
+    tradeReturns: [],
     stats: {
       caught: 0, battlesWon: 0, battlesLost: 0, fed: 0, steps: 0,
       raised: 0, caterpillars: 0, nurseryFeeds: 0,
@@ -119,6 +120,25 @@ function sanitize(raw) {
       addedAt: n.addedAt || Date.now(),
       found: Boolean(n.found),
       dimension: clampDimension(n.dimension ?? 1),
+    });
+  }
+  // Unclaimed return codes from trades this keeper accepted: these hold the
+  // critter they gave until the friend opens the return link, so never lose them.
+  base.tradeReturns = [];
+  const seenReturnCodes = new Set();
+  for (const r of Array.isArray(raw.tradeReturns) ? raw.tradeReturns : []) {
+    if (!r || typeof r.code !== 'string' || !/^[A-Za-z0-9_-]+$/.test(r.code) || seenReturnCodes.has(r.code)) continue;
+    if (!SPECIES_BY_ID[r.gaveSpeciesId] || !SPECIES_BY_ID[r.receivedSpeciesId]) continue;
+    if (base.tradeReturns.length >= 30) break;
+    seenReturnCodes.add(r.code);
+    base.tradeReturns.push({
+      code: r.code,
+      to: String(r.to ?? '').replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 24) || 'A friend',
+      gaveSpeciesId: r.gaveSpeciesId,
+      gaveLevel: clamp(Math.round(r.gaveLevel) || 1, 1, MAX_CRITTER_LEVEL),
+      receivedSpeciesId: r.receivedSpeciesId,
+      receivedLevel: clamp(Math.round(r.receivedLevel) || 1, 1, MAX_CRITTER_LEVEL),
+      at: Number.isFinite(r.at) ? r.at : Date.now(),
     });
   }
   const seenIds = new Set();
@@ -503,6 +523,34 @@ export function tradeCritters(giveId, incoming) {
     ok: true, gave: give, received: bf, inDock, isNewSpecies, companionCleared,
     unlockedBefore, unlockedAfter,
   };
+}
+
+/** Remember a return code this keeper must send back to finish a trade. */
+export function addTradeReturn(record) {
+  if (!record || typeof record.code !== 'string' || !record.code) return null;
+  if (!state.tradeReturns) state.tradeReturns = [];
+  const entry = {
+    code: record.code,
+    to: String(record.to ?? 'A friend').replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 24) || 'A friend',
+    gaveSpeciesId: record.gaveSpeciesId,
+    gaveLevel: clamp(Math.round(record.gaveLevel) || 1, 1, MAX_CRITTER_LEVEL),
+    receivedSpeciesId: record.receivedSpeciesId,
+    receivedLevel: clamp(Math.round(record.receivedLevel) || 1, 1, MAX_CRITTER_LEVEL),
+    at: Date.now(),
+  };
+  state.tradeReturns = [entry, ...state.tradeReturns.filter((r) => r.code !== entry.code)].slice(0, 30);
+  notify('trade-return');
+  return entry;
+}
+
+/** Forget a pending return code once the keeper dismisses it. */
+export function dismissTradeReturn(code) {
+  if (!state.tradeReturns) return false;
+  const before = state.tradeReturns.length;
+  state.tradeReturns = state.tradeReturns.filter((r) => r.code !== code);
+  if (state.tradeReturns.length === before) return false;
+  notify('trade-return');
+  return true;
 }
 
 /** Friendly meadow locals (snails, bees, dragonflies) share a tiny gift. */
