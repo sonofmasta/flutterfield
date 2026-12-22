@@ -1517,6 +1517,11 @@ kbd {
 .trade-side span { font-size: 10.5px; font-weight: 600; color: var(--ink-soft); }
 .trade-arrow { display: grid; place-items: center; font-size: 21px; color: var(--moss); font-weight: 700; }
 .trade-new-species { margin: 0; text-align: center; font-size: 11.5px; font-weight: 650; color: #2b6b45; }
+.trade-unlock-note {
+  margin: 0; text-align: center; font-size: 11.8px; font-weight: 650; line-height: 1.4;
+  color: #5a329e; background: rgba(141, 84, 230, 0.1); border: 1px solid rgba(141, 84, 230, 0.2);
+  border-radius: 10px; padding: 6px 10px;
+}
 .trade-result-panel .duel-actions-row { margin-bottom: 0; }
 @media (max-width: 760px) {
   .trade-swap { grid-template-columns: 1fr; }

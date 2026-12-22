@@ -493,8 +493,16 @@ export function tradeCritters(giveId, incoming) {
   state.dex[sp.id].caught += 1;
   state.dex[sp.id].seen = Math.max(1, state.dex[sp.id].seen);
   state.stats.traded = (state.stats.traded || 0) + 1;
+  // A newly received high-level critter can unlock dimensions right away,
+  // just as if it had levelled up in this meadow.
+  const unlockedBefore = state.unlockedDimension;
+  checkDimensionUnlocks();
+  const unlockedAfter = state.unlockedDimension;
   notify('trade');
-  return { ok: true, gave: give, received: bf, inDock, isNewSpecies, companionCleared };
+  return {
+    ok: true, gave: give, received: bf, inDock, isNewSpecies, companionCleared,
+    unlockedBefore, unlockedAfter,
+  };
 }
 
 /** Friendly meadow locals (snails, bees, dragonflies) share a tiny gift. */

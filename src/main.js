@@ -1975,6 +1975,14 @@ function tradeSwapHTML(gave, received) {
   </div>`;
 }
 
+function tradeUnlockNoteHTML(res) {
+  const from = Number(res.unlockedFrom) || 1;
+  const to = Number(res.unlockedTo) || 1;
+  if (to <= from) return '';
+  const label = to - from === 1 ? `Dimension ${to}` : `Dimensions ${from + 1}–${to}`;
+  return `<p class="trade-unlock-note">🌌 ${label} unlocked! Open the <b>Dimension</b> button in the HUD to travel to ${to - from === 1 ? 'it' : 'them'}.</p>`;
+}
+
 function renderTradeResult(m) {
   const res = m.result;
   const owner = escapeHtml(res.ownerName || 'your friend');
@@ -1984,6 +1992,7 @@ function renderTradeResult(m) {
       <p class="duel-lede">You received <b>${escapeHtml(getSpecies(res.received).name)}</b> from ${owner}. One last step: send this return link or code back so ${owner} receives your ${escapeHtml(getSpecies(res.gave).name)} and completes the swap.</p>
       ${tradeSwapHTML(res.gave, res.received)}
       ${res.isNewSpecies ? '<p class="trade-new-species">📖 New species added to your Field Guide!</p>' : ''}
+      ${tradeUnlockNoteHTML(res)}
       <div class="duel-share-panel">
         <div class="duel-share-head"><span>🔁 Return to ${owner}</span><strong>${escapeHtml(getSpecies(res.gave).name)} · Lv. ${res.gave.level}</strong></div>
         <label class="duel-field-label" for="trade-return-link-input">Return link — send this back to ${owner}</label>
@@ -2008,6 +2017,7 @@ function renderTradeResult(m) {
     <p class="duel-lede">You gave <b>${escapeHtml(getSpecies(res.gave).name)}</b> and received <b>${escapeHtml(getSpecies(res.received).name)}</b> from ${owner}. The trade is all wrapped up — enjoy your new critter!</p>
     ${tradeSwapHTML(res.gave, res.received)}
     ${res.isNewSpecies ? '<p class="trade-new-species">📖 New species added to your Field Guide!</p>' : ''}
+    ${tradeUnlockNoteHTML(res)}
     <div class="duel-actions-row">
       <button class="btn btn-primary" type="button" data-close-modal>Back to the meadow</button>
     </div>
@@ -2041,6 +2051,7 @@ function acceptTradeOffer() {
   m.result = {
     type: 'accepted', ownerName: incoming.name, gave: gaveSnapshot, received: res.received,
     returnCode, returnLink, isNewSpecies: res.isNewSpecies,
+    unlockedFrom: res.unlockedBefore, unlockedTo: res.unlockedAfter,
   };
   sfx.levelUp();
   sfx.pickup();
@@ -2074,6 +2085,7 @@ function completeTradeReturn() {
   }
   m.result = {
     type: 'completed', ownerName: ch.name, gave: gaveSnapshot, received: res.received, isNewSpecies: res.isNewSpecies,
+    unlockedFrom: res.unlockedBefore, unlockedTo: res.unlockedAfter,
   };
   sfx.levelUp();
   sfx.pickup();
@@ -3023,14 +3035,19 @@ function bindStaticEvents() {
     dimensionAlert = true;
     updateHUD();
     if (activeModal?.type === 'dimensions') renderDimensions();
-    const dim = clampDimension(firstNew || unlocked || 2);
+    const from = clampDimension(firstNew || unlocked || 2);
+    const to = clampDimension(unlocked || from);
+    const dim = to;
     const th = dimensionTheme(dim);
     const [lo] = wildLevelRange('common', dim);
     const [, hi] = wildLevelRange('legendary', dim);
     setTimeout(() => {
       sfx.levelUp();
       if (activeModal?.type !== 'dimensions') {
-        showToast(`Dimension ${dim} unlocked — ${th.name}! Wild critters are Lv. ${lo}–${hi}. Open the Dimension button to travel.`, 'gold', th.icon);
+        const message = to > from
+          ? `Dimensions ${from}–${to} unlocked! Wild critters are Lv. ${lo}–${hi} in Dimension ${to}. Open the Dimension button to travel.`
+          : `Dimension ${dim} unlocked — ${th.name}! Wild critters are Lv. ${lo}–${hi}. Open the Dimension button to travel.`;
+        showToast(message, 'gold', th.icon);
       }
     }, 420);
   });
