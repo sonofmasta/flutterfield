@@ -5,7 +5,7 @@
 // colour palette. There is no level cap: critters can keep levelling forever,
 // and every 20 levels on the highest critter unlocks the next dimension.
 // Golden Nectar is the one reward with special dimension scaling: it grows
-// 20% in each new dimension (60, 72, 86, 104, ...) instead of doubling.
+// 2% in each new dimension (60, 61, 62, 64, ...) instead of doubling.
 // Regular feeding and duel XP are unaffected by dimension.
 
 export const DIMENSION_LEVEL_STEP = 20;
