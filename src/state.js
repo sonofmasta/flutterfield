@@ -20,7 +20,7 @@ export const FEED_ENERGY = 30;
 export const FEED_XP = 16;
 export const FEED_BOND = 5;
 export const GOLDEN_NECTAR_XP = 60;
-export const GOLDEN_NECTAR_DIMENSION_RATE = 1.012;
+export const GOLDEN_NECTAR_DIMENSION_RATE = 1.2;
 export const GOLDEN_NECTAR_BOND = 2;
 export const GOLDEN_NECTAR_START = 1;
 export const BAIT_START = 3;
@@ -772,16 +772,13 @@ export function feedButterfly(id) {
 
 /**
  * XP granted by one drop of Golden Nectar in the given dimension. Instead of
- * doubling, the reward grows by 1.2% in each new dimension, so it still goes
- * higher but much more gently: 60, 61, 62, 63, 64...
+ * doubling, the reward grows by 20% in each new dimension, so it still goes
+ * higher but much more gently: 60, 72, 86, 104, 124...
  */
 export function goldenNectarXp(dimension = state.dimension) {
   const dim = clampDimension(dimension);
   const raw = GOLDEN_NECTAR_XP * GOLDEN_NECTAR_DIMENSION_RATE ** (dim - 1);
-  if (!Number.isFinite(raw)) return Number.MAX_SAFE_INTEGER;
-  // Whole-XP rounding: guarantee at least +1 XP per dimension so it still
-  // rises every time while 1.2% compounding takes over as the base grows.
-  return Math.max(Math.round(raw), GOLDEN_NECTAR_XP + (dim - 1));
+  return Number.isFinite(raw) ? Math.max(1, Math.round(raw)) : Number.MAX_SAFE_INTEGER;
 }
 
 /** Spend one Sweet Bait from the keeper's supply. */
