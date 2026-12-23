@@ -1836,7 +1836,7 @@ function sanitizeLiveCritter(raw) {
 
 function liveErrorMessage(err, role) {
   const type = err?.type || '';
-  if (type === 'peer-unavailable') return 'No open room with that code. Check the 6-character code and try again.';
+  if (type === 'peer-unavailable' || type === 'not-found') return 'No open room with that code. Check the 6-character code and try again.';
   if (type === 'invalid-code') return 'Enter the 6-character room code your friend shared.';
   if (type === 'unavailable-id') return 'Could not reserve a room code. Please try creating a room again.';
   if (type === 'timeout') return 'Timed out connecting to the live service. Check your internet connection, turn off VPN/ad-blockers if needed, and try again.';
@@ -2198,7 +2198,7 @@ function sanitizeCoopMove(msg) {
 
 function coopErrorMessage(err) {
   const type = err?.type || '';
-  if (type === 'peer-unavailable') return 'No open meadow with that code. Check the 6-character code and try again.';
+  if (type === 'peer-unavailable' || type === 'not-found') return 'No open meadow with that code. Check the 6-character code and try again.';
   if (type === 'invalid-code') return 'Enter the 6-character room code your friend shared.';
   if (type === 'unavailable-id') return 'Could not reserve a room code. Please try opening your meadow again.';
   if (type === 'timeout') return 'Timed out connecting to the visit service. Check your internet connection, turn off VPN/ad-blockers if needed, and try again.';
